@@ -172,11 +172,78 @@ namespace BrightData.LinearAlgebra
             return temp2.Reshape();
         }
 
+        /// <summary>
+        /// Output-element threshold below which the transpose-free AXPY multiply path is used.
+        /// Above this the dot-product kernel + transpose wins (see the Phase 0 spike results in
+        /// plans/TransposeAllocationOptimisation.md: AXPY ≈ dot kernel or faster at ≤ 1024²,
+        /// 1.8× slower at 2048² on a Core Ultra 7 265K).
+        /// </summary>
+        const long MaxOutputElementsForAxpyMultiply = 1L << 20; // 1024 * 1024
+
+        /// <summary>
+        /// T11: minimum multiply work (output elements × reduction length, i.e. FMAs) before a
+        /// GEMM/GEMV/broadcast kernel is dispatched to <see cref="Parallel"/>. Gating on *work*
+        /// rather than output area avoids paying tile-dispatch overhead for thin reductions
+        /// (large M·N but tiny K) where a serial pass wins.
+        /// </summary>
+        const long MinimumGemmWorkForParallel = 1L << 18;
+
+        /// <inheritdoc />
+        public virtual IMatrix<T> MultiplyWithBias(IMatrix<T> other, IReadOnlyNumericSegment<T> bias)
+        {
+            if (ColumnCount != other.RowCount)
+                throw new ArgumentException("Matrix sizes do not agree");
+            if (bias.Size < other.ColumnCount)
+                throw new ArgumentException($"Expected a bias segment with at least {other.ColumnCount} entries, got {bias.Size}");
+
+            // The fused epilogue only exists in the host AXPY kernels. GEMV, above-threshold
+            // sizes, and non host-resident segments (device-backed) fall back to the virtual
+            // Multiply + AddToEachRow pair, so provider overrides (Cuda/MKL) keep their own paths.
+            if (other.ColumnCount == 1
+                || (long)RowCount * other.ColumnCount > MaxOutputElementsForAxpyMultiply
+                || Segment.Contiguous is null) {
+                var ret = Multiply(other);
+                ret.AddToEachRow(bias);
+                return ret;
+            }
+
+            SpanOwner<T> biasTemp = SpanOwner<T>.Empty;
+            var allocatedBiasTemp = false;
+            ReadOnlySpan<T> biasSpan;
+            if (bias.Contiguous is { } contiguous)
+                biasSpan = contiguous.ReadOnlySpan;
+            else {
+                biasTemp = SpanOwner<T>.Allocate((int)bias.Size);
+                allocatedBiasTemp = true;
+                bias.CopyTo(biasTemp.Span);
+                biasSpan = biasTemp.Span;
+            }
+
+            try {
+                return MultiplyNoTranspose(Lap, this, other, biasSpan);
+            }
+            finally {
+                if (allocatedBiasTemp)
+                    biasTemp.Dispose();
+            }
+        }
+
         /// <inheritdoc />
         public virtual IMatrix<T> Multiply(IMatrix<T> other)
         {
             if (ColumnCount != other.RowCount)
                 throw new ArgumentException("Matrix sizes do not agree");
+
+            // GEMV fast path (T3): a single output column is one accumulation vector with one
+            // broadcast scalar per k — transpose-free at *every* size, so it is checked before
+            // the AXPY threshold (the dot+transpose fallback would pay a full M-element transpose).
+            if (other.ColumnCount == 1)
+                return GemvNoTranspose(Lap, this, other);
+
+            // AXPY path reads both operands in their natural column-major layout (no transpose,
+            // no scratch copy) — used for small-to-medium output sizes.
+            if ((long)RowCount * other.ColumnCount <= MaxOutputElementsForAxpyMultiply)
+                return MultiplyNoTranspose(Lap, this, other, bTransposed: false);
 
             // transpose so that we can get contiguous vectors
             using var transposedThis = Transpose();
@@ -188,6 +255,16 @@ namespace BrightData.LinearAlgebra
         {
             if (ColumnCount != other.ColumnCount)
                 throw new ArgumentException("Matrix sizes do not agree");
+
+            // GEMV fast path (T3): otherᵀ has a single column exactly when other has a single row.
+            if (other.RowCount == 1)
+                return GemvNoTranspose(Lap, this, other, true);
+
+            // AXPY path reads `other` in its natural layout via a strided B operand — avoids
+            // BOTH transposes the fallback path pays (otherᵀ, then this internally).
+            if ((long)RowCount * other.RowCount <= MaxOutputElementsForAxpyMultiply)
+                return MultiplyNoTranspose(Lap, this, other, bTransposed: true);
+
             using var transposed = other.Transpose();
             return Multiply(transposed);
         }
@@ -264,29 +341,10 @@ namespace BrightData.LinearAlgebra
 
             uint eigenSize = Math.Min(RowCount, ColumnCount);
             
-            // Compute A^T * A for eigenvectors using direct element access
-            IMatrix<T>? AtA = null;
-            try {
-                AtA = Lap.CreateMatrix(ColumnCount, ColumnCount, true);
-                
-                // Directly compute A^T * A[i,j] = sum over k of A[k,i] * A[k,j]
-                // For column-major: A[k,i] = data[i * RowCount + k]
-                for (uint i = 0; i < ColumnCount; i++) {
-                    for (uint j = 0; j <= i; j++) {
-                        T sum = T.Zero;
-                        for (uint k = 0; k < RowCount; k++) {
-                            sum += this[k, i] * this[k, j];
-                        }
-                        AtA[j, i] = sum;
-                        if (i != j) {
-                            AtA[i, j] = sum; // Symmetric matrix
-                        }
-                    }
-                }
-            } catch {
-                AtA?.Dispose();
-                throw;
-            }
+            // Compute A^T * A for eigenvectors using the vectorised (and parallel) GEMM path.
+            // TransposeThisAndMultiply(this) produces exactly AtA[i,j] = sum_k this[k,i] * this[k,j]
+            // in the same column-major layout as the previous manual triple loop.
+            var AtA = TransposeThisAndMultiply(this);
             
             try {
                 // Compute eigenvalues and eigenvectors of the symmetric matrix A^T * A
@@ -515,29 +573,197 @@ namespace BrightData.LinearAlgebra
         public virtual IMatrix<T> GetNewMatrixFromColumns(IEnumerable<uint> columnIndices) => Lap.CreateMatrixFromColumns(columnIndices.Select(GetColumn).ToArray());
 
         /// <inheritdoc />
-        public virtual void AddToEachRow(IReadOnlyNumericSegment<T> segment) => MapIndexedInPlace((_, k, v) => v + segment[k]);
+        public virtual void AddToEachRow(IReadOnlyNumericSegment<T> segment)
+        {
+            ValidateBroadcastOperand(segment, ColumnCount);
+            BroadcastInPlace(segment, true, BroadcastOp.Add);
+        }
 
         /// <inheritdoc />
-        public virtual void AddToEachColumn(IReadOnlyNumericSegment<T> segment) => MapIndexedInPlace((j, _, v) => v + segment[j]);
+        public virtual void AddToEachColumn(IReadOnlyNumericSegment<T> segment)
+        {
+            ValidateBroadcastOperand(segment, RowCount);
+            BroadcastInPlace(segment, false, BroadcastOp.Add);
+        }
 
         /// <inheritdoc />
-        public virtual void MultiplyEachRowWith(IReadOnlyNumericSegment<T> segment) => MapIndexedInPlace((_, k, v) => v * segment[k]);
+        public virtual void MultiplyEachRowWith(IReadOnlyNumericSegment<T> segment)
+        {
+            ValidateBroadcastOperand(segment, ColumnCount);
+            BroadcastInPlace(segment, true, BroadcastOp.Multiply);
+        }
 
         /// <inheritdoc />
-        public virtual void MultiplyEachColumnWith(IReadOnlyNumericSegment<T> segment) => MapIndexedInPlace((j, _, v) => v * segment[j]);
+        public virtual void MultiplyEachColumnWith(IReadOnlyNumericSegment<T> segment)
+        {
+            ValidateBroadcastOperand(segment, RowCount);
+            BroadcastInPlace(segment, false, BroadcastOp.Multiply);
+        }
 
         /// <inheritdoc />
         public virtual void SubtractRowVector(IReadOnlyNumericSegment<T> rowVector)
         {
-            // Column-major layout: data[col * RowCount + row]
-            // Subtract rowVector[row] from each element in that row
-            for (uint col = 0; col < ColumnCount; col++)
-            {
-                for (uint row = 0; row < RowCount; row++)
-                {
-                    this[row, col] -= rowVector[row];
+            ValidateBroadcastOperand(rowVector, RowCount);
+            BroadcastInPlace(rowVector, false, BroadcastOp.Subtract);
+        }
+
+        /// <summary>
+        /// Element operation applied by <see cref="BroadcastInPlace"/>.
+        /// </summary>
+        enum BroadcastOp
+        {
+            Add,
+            Subtract,
+            Multiply,
+        }
+
+        static void ValidateBroadcastOperand(IReadOnlyNumericSegment<T> operand, uint expectedSize) {
+            if (operand.Size < expectedSize)
+                throw new ArgumentException($"Expected an operand segment with at least {expectedSize} entries, got {operand.Size}");
+        }
+
+        /// <summary>
+        /// T8: span/vectorised lowering shared by the five broadcast ops. Column-major layout:
+        /// each output column j is the contiguous run <c>data[j * RowCount, +RowCount)</c>. When
+        /// <paramref name="operandPerColumn"/> the operand entry <c>operand[j]</c> is broadcast
+        /// over column j (row broadcast per the interface docs: matrix[row,col] op= operand[col]);
+        /// otherwise the operand is a row vector zipped element-wise against every column
+        /// (matrix[row,col] op= operand[row]). Operands that are strided wrappers are
+        /// materialised once via <c>GetSpan</c>; a writable backing array is obtained via
+        /// <c>GetUnderlyingArray</c>, with an indexer fallback for non host-contiguous segments.
+        /// </summary>
+        unsafe void BroadcastInPlace(IReadOnlyNumericSegment<T> operand, bool operandPerColumn, BroadcastOp op)
+        {
+            // Obtain a writable contiguous backing array for this matrix's segment. Direct
+            // segments report it directly; a stride-1 wrapper is unwrapped (its values are
+            // contiguous at underlying offset + wrapper offset). Anything else (strided views,
+            // device-backed segments) uses the indexer lowering.
+            var (array, offset, stride) = Segment.GetUnderlyingArray();
+            if ((array is null || stride != 1) && Segment is ReadOnlyTensorSegmentWrapper<T> wrapper && wrapper.Stride == 1
+                && wrapper.UnderlyingSegment is INumericSegment<T> underlyingSegment && !underlyingSegment.IsWrapper) {
+                var (underlyingArray, underlyingOffset, underlyingStride) = underlyingSegment.GetUnderlyingArray();
+                if (underlyingArray is not null && underlyingStride == 1) {
+                    array = underlyingArray;
+                    offset = underlyingOffset + wrapper.Offset;
+                    stride = 1u;
                 }
             }
+            if (array is null || stride != 1) {
+                IndexerBroadcast(operand, operandPerColumn, op);
+                return;
+            }
+
+            SpanOwner<T> operandTemp = SpanOwner<T>.Empty;
+            var allocatedOperandTemp = false;
+            ReadOnlySpan<T> operandSpan;
+            if (operandPerColumn)
+                operandSpan = default;
+            else if (operand.Contiguous is { } contiguous)
+                operandSpan = contiguous.ReadOnlySpan;
+            else {
+                operandTemp = SpanOwner<T>.Allocate((int)operand.Size);
+                allocatedOperandTemp = true;
+                operand.CopyTo(operandTemp.Span);
+                operandSpan = operandTemp.Span;
+            }
+
+            try {
+                var m = (int)RowCount;
+                fixed (T* dataPtr = array)
+                fixed (T* operandPtr = operandSpan) {
+                    // Plain pointer-valued locals are capturable by the Parallel lambda; `fixed` locals are not.
+                    var dataBase = dataPtr + offset;
+                    var opPtr = operandPtr;
+                    var parallel = (long)RowCount * ColumnCount >= Consts.MinimumSizeForParallel;
+                    if (operandPerColumn) {
+                        if (parallel)
+                            Parallel.For(0, (int)ColumnCount, j => BroadcastColumn(dataBase + (long)j * m, null, m, operand[j], op));
+                        else
+                            for (var j = 0; j < (int)ColumnCount; j++)
+                                BroadcastColumn(dataBase + (long)j * m, null, m, operand[j], op);
+                    }
+                    else {
+                        if (parallel)
+                            Parallel.For(0, (int)ColumnCount, j => BroadcastColumn(dataBase + (long)j * m, opPtr, m, default, op));
+                        else
+                            for (var j = 0; j < (int)ColumnCount; j++)
+                                BroadcastColumn(dataBase + (long)j * m, opPtr, m, default, op);
+                    }
+                }
+            }
+            finally {
+                if (allocatedOperandTemp)
+                    operandTemp.Dispose();
+            }
+
+            static void BroadcastColumn(T* p, T* vec, int m, T scalar, BroadcastOp op)
+            {
+                var vectorSize = Vector<T>.Count;
+                var full = m - (m % vectorSize);
+                if (vec is null) {
+                    var bv = new Vector<T>(scalar);
+                    switch (op) {
+                        case BroadcastOp.Add:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) + bv, p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] += scalar;
+                            break;
+                        case BroadcastOp.Subtract:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) - bv, p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] -= scalar;
+                            break;
+                        default:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) * bv, p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] *= scalar;
+                            break;
+                    }
+                }
+                else {
+                    switch (op) {
+                        case BroadcastOp.Add:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) + Vector.Load(vec + i), p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] += vec[i];
+                            break;
+                        case BroadcastOp.Subtract:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) - Vector.Load(vec + i), p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] -= vec[i];
+                            break;
+                        default:
+                            for (var i = 0; i < full; i += vectorSize)
+                                Vector.Store(Vector.Load(p + i) * Vector.Load(vec + i), p + i);
+                            for (var i = full; i < m; i++)
+                                p[i] *= vec[i];
+                            break;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Indexer lowering of <see cref="BroadcastInPlace"/> for segments without a writable
+        /// host array (device-backed); mirrors the previous <c>MapIndexedInPlace</c> behaviour.
+        /// </summary>
+        void IndexerBroadcast(IReadOnlyNumericSegment<T> operand, bool operandPerColumn, BroadcastOp op)
+        {
+            for (var j = 0u; j < ColumnCount; j++)
+                for (var i = 0u; i < RowCount; i++) {
+                    var val = this[i, j];
+                    var o = operandPerColumn ? operand[j] : operand[i];
+                    this[i, j] = op switch {
+                        BroadcastOp.Add => val + o,
+                        BroadcastOp.Subtract => val - o,
+                        _ => val * o,
+                    };
+                }
         }
 
         /// <inheritdoc />
@@ -554,12 +780,14 @@ namespace BrightData.LinearAlgebra
         public virtual INumericSegment<T>[] SoftmaxDerivativePerRow(IReadOnlyNumericSegment<T>[] rows)
         {
             var derivatives = Lap.MultiSoftmaxDerivative(rows);
-            using var transposed = Transpose();
 
+            // T9: the old code materialised a full Transpose() purely so that
+            // transposed.GetColumnVector(i) could read row i of this matrix — read the rows
+            // directly instead (column i of the transpose == row i of the original).
             var ret = new INumericSegment<T>[RowCount];
             for (uint i = 0; i < RowCount; i++) {
                 using var derivative = derivatives[i];
-                using var row = transposed.GetColumnVector(i);
+                using var row = this.GetRowVector(i);
                 using var sm = derivative.Multiply(row);
                 ret[i] = sm.Segment;
                 sm.Segment.AddRef();
@@ -568,7 +796,7 @@ namespace BrightData.LinearAlgebra
             return ret;
         }
 
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         static unsafe IMatrix<T> MultiplyWithThisTransposed(LinearAlgebraProvider<T> lap, IMatrix<T> transposedThis, IMatrix<T> other)
         {
             var lda = (int)transposedThis.RowCount;
@@ -605,6 +833,544 @@ namespace BrightData.LinearAlgebra
         }
 
         /// <summary>
+        /// AXPY (rank-1) multiply entry: computes <c>ret = a * b</c> (or <c>a * bᵀ</c> when
+        /// <paramref name="bTransposed"/>) reading both operands in their natural column-major
+        /// layout — no transposes and no scratch copies. Requires a.ColumnCount to match the
+        /// contracted dimension of b (checked by the caller). When <paramref name="bias"/> is
+        /// non-empty (T7), the fused epilogue adds <c>ret[:, j] += bias[j]</c> inside the kernel.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        static unsafe IMatrix<T> MultiplyNoTranspose(LinearAlgebraProvider<T> lap, IMatrix<T> a, IMatrix<T> b, ReadOnlySpan<T> bias = default, bool bTransposed = false)
+        {
+            var m = a.RowCount;
+            var kCount = a.ColumnCount;
+            var n = bTransposed ? b.RowCount : b.ColumnCount;
+            var ret = lap.CreateMatrix(m, n, false);
+
+            SpanOwner<T> aTemp = SpanOwner<T>.Empty, bTemp = SpanOwner<T>.Empty;
+            var aSpan = a.Segment.GetSpan(ref aTemp, out var wasATempUsed);
+            var bSpan = b.Segment.GetSpan(ref bTemp, out var wasBTempUsed);
+
+            // T10: when M is a multiple of 1024 the natural lda = M puts every column of `a`
+            // on the same L1/L2 cache sets (measured ~20-50% AXPY slowdown at 1024/2048 — see
+            // the spike in the plan doc). Pack `a` into a scratch with lda = M + 8 to skew them.
+            // Gated to M % 1024 == 0: the A/B showed padding is pure loss at non-power-of-two
+            // sizes (e.g. 1000/2000). `ret` keeps the exact M stride (no copy-back); strided-B
+            // (`otherᵀ`) reads are unaffected.
+            var lda = (int)m;
+            SpanOwner<T> aPacked = SpanOwner<T>.Empty;
+            var allocatedPacked = false;
+            if ((int)m % 1024 == 0 && m > 0 && kCount > 0) {
+                lda = (int)m + 8;
+                aPacked = SpanOwner<T>.Allocate(lda * (int)kCount);
+                allocatedPacked = true;
+                var packed = aPacked.Span;
+                for (var k = 0; k < (int)kCount; k++)
+                    aSpan.Slice(k * (int)m, (int)m).CopyTo(packed.Slice(k * lda, (int)m));
+                aSpan = packed;
+            }
+
+            try {
+                var retSpan = ret.Segment.Contiguous!.ReadOnlySpan;
+                fixed (T* aPtr = aSpan)
+                fixed (T* bPtr = bSpan)
+                fixed (T* retPtr = retSpan)
+                fixed (T* biasPtr = bias) {
+                    var ldb = (int)b.RowCount;
+                    // T6: hardware AXPY instantiations for float and double; generic fallback otherwise.
+                    if (Avx2.IsSupported && Fma.IsSupported) {
+                        if (typeof(T) == typeof(float))
+                            AxpyFloat((float*)aPtr, (float*)bPtr, bTransposed, (int)kCount, (int)m, (int)n, ldb, (float*)retPtr, (float*)biasPtr, lda);
+                        else if (typeof(T) == typeof(double))
+                            AxpyDouble((double*)aPtr, (double*)bPtr, bTransposed, (int)kCount, (int)m, (int)n, ldb, (double*)retPtr, (double*)biasPtr, lda);
+                        else
+                            AxpyGeneric(aPtr, bPtr, bTransposed, (int)kCount, (int)m, (int)n, ldb, retPtr, biasPtr, lda);
+                    }
+                    else
+                        AxpyGeneric(aPtr, bPtr, bTransposed, (int)kCount, (int)m, (int)n, ldb, retPtr, biasPtr, lda);
+                }
+            }
+            finally {
+                if (allocatedPacked)
+                    aPacked.Dispose();
+                if (wasATempUsed)
+                    aTemp.Dispose();
+                if (wasBTempUsed)
+                    bTemp.Dispose();
+            }
+
+            return ret;
+        }
+
+        /// <summary>
+        /// GEMV (T3): computes <c>ret = a * b</c> (or <c>a * bᵀ</c> when <paramref name="bTransposed"/>)
+        /// where the effective right operand is a single column — one output column accumulated with
+        /// vectorised broadcast-scalar FMA over the contiguous columns of <c>a</c>. Transpose-free at
+        /// every problem size (unlike the AXPY path it is not size-gated). Requires a.ColumnCount to
+        /// match the contracted dimension of b (checked by the caller).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        static unsafe IMatrix<T> GemvNoTranspose(LinearAlgebraProvider<T> lap, IMatrix<T> a, IMatrix<T> b, bool bTransposed = false)
+        {
+            var m = a.RowCount;
+            var kCount = a.ColumnCount;
+            var ret = lap.CreateMatrix(m, 1u, false);
+    
+            SpanOwner<T> aTemp = SpanOwner<T>.Empty, bTemp = SpanOwner<T>.Empty;
+            var aSpan = a.Segment.GetSpan(ref aTemp, out var wasATempUsed);
+            var bSpan = b.Segment.GetSpan(ref bTemp, out var wasBTempUsed);
+            try {
+                var retSpan = ret.Segment.Contiguous!.ReadOnlySpan;
+                fixed (T* aPtr = aSpan)
+                fixed (T* bPtr = bSpan)
+                fixed (T* retPtr = retSpan) {
+                    // The single b column (j == 0): contiguous for b, row-strided for bᵀ (stride = b.RowCount).
+                    var bStride = bTransposed ? (long)b.RowCount : 1L;
+                    if (Avx2.IsSupported && Fma.IsSupported) {
+                        if (typeof(T) == typeof(float))
+                            GemvFloat((float*)aPtr, (float*)bPtr, bStride, (int)kCount, (int)m, (float*)retPtr);
+                        else if (typeof(T) == typeof(double))
+                            GemvDouble((double*)aPtr, (double*)bPtr, bStride, (int)kCount, (int)m, (double*)retPtr);
+                        else
+                            GemvGeneric(aPtr, bPtr, bStride, (int)kCount, (int)m, retPtr);
+                    }
+                    else
+                        GemvGeneric(aPtr, bPtr, bStride, (int)kCount, (int)m, retPtr);
+                }
+            }
+            finally {
+                if (wasATempUsed)
+                    aTemp.Dispose();
+                if (wasBTempUsed)
+                    bTemp.Dispose();
+            }
+    
+            return ret;
+        }
+    
+        /// <summary>
+        /// AVX2+FMA GEMV: 64-row panels (8 ymm accumulators for ILP) processed against the b column,
+        /// broadcast scalar-per-k, streamed over a's contiguous columns. Parallelised over row panels.
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        internal static unsafe void GemvFloat(float* a, float* b, long bStride, int K, int M, float* ret)
+        {
+            const int MBLK = 512;
+            const int MR = 64;
+            var panels = (M + MBLK - 1) / MBLK;
+    
+            void DoPanel(int ip) {
+                var iPanel = ip * MBLK;
+                var iPanelEnd = Math.Min(iPanel + MBLK, M);
+    
+                var iMrEnd = iPanel + ((iPanelEnd - iPanel) / MR) * MR;
+                for (var i0 = iPanel; i0 < iMrEnd; i0 += MR) {
+                    var acc0 = Vector256<float>.Zero;
+                    var acc1 = Vector256<float>.Zero;
+                    var acc2 = Vector256<float>.Zero;
+                    var acc3 = Vector256<float>.Zero;
+                    var acc4 = Vector256<float>.Zero;
+                    var acc5 = Vector256<float>.Zero;
+                    var acc6 = Vector256<float>.Zero;
+                    var acc7 = Vector256<float>.Zero;
+                    for (var k = 0; k < K; k++) {
+                        var bs = Avx.BroadcastScalarToVector256(b + k * bStride);
+                        var pa = a + (long)k * M + i0;
+                        acc0 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa), acc0);
+                        acc1 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 8), acc1);
+                        acc2 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 16), acc2);
+                        acc3 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 24), acc3);
+                        acc4 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 32), acc4);
+                        acc5 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 40), acc5);
+                        acc6 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 48), acc6);
+                        acc7 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 56), acc7);
+                    }
+                    Avx.Store(ret + i0, acc0);
+                    Avx.Store(ret + i0 + 8, acc1);
+                    Avx.Store(ret + i0 + 16, acc2);
+                    Avx.Store(ret + i0 + 24, acc3);
+                    Avx.Store(ret + i0 + 32, acc4);
+                    Avx.Store(ret + i0 + 40, acc5);
+                    Avx.Store(ret + i0 + 48, acc6);
+                    Avx.Store(ret + i0 + 56, acc7);
+                }
+    
+                var i8End = iMrEnd + ((iPanelEnd - iMrEnd) / 8) * 8;
+                for (var i0 = iMrEnd; i0 < i8End; i0 += 8) {
+                    var acc = Vector256<float>.Zero;
+                    for (var k = 0; k < K; k++)
+                        acc = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(b + k * bStride), Avx.LoadVector256(a + (long)k * M + i0), acc);
+                    Avx.Store(ret + i0, acc);
+                }
+    
+                for (var i = i8End; i < iPanelEnd; i++) {
+                    var sum = 0f;
+                    for (var k = 0; k < K; k++)
+                        sum += a[(long)k * M + i] * b[k * bStride];
+                    ret[i] = sum;
+                }
+            }
+
+            if (panels > 1 && (long)M * K >= MinimumGemmWorkForParallel)
+                Parallel.For(0, panels, DoPanel);
+            else
+                for (var ip = 0; ip < panels; ip++)
+                    DoPanel(ip);
+        }
+    
+        /// <summary>
+        /// AVX2+FMA GEMV for <see cref="double"/>: 32-row panels (8 ymm accumulators of 4 doubles).
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        internal static unsafe void GemvDouble(double* a, double* b, long bStride, int K, int M, double* ret)
+        {
+            const int MBLK = 512;
+            const int MR = 32;
+            var panels = (M + MBLK - 1) / MBLK;
+    
+            void DoPanel(int ip) {
+                var iPanel = ip * MBLK;
+                var iPanelEnd = Math.Min(iPanel + MBLK, M);
+    
+                var iMrEnd = iPanel + ((iPanelEnd - iPanel) / MR) * MR;
+                for (var i0 = iPanel; i0 < iMrEnd; i0 += MR) {
+                    var acc0 = Vector256<double>.Zero;
+                    var acc1 = Vector256<double>.Zero;
+                    var acc2 = Vector256<double>.Zero;
+                    var acc3 = Vector256<double>.Zero;
+                    var acc4 = Vector256<double>.Zero;
+                    var acc5 = Vector256<double>.Zero;
+                    var acc6 = Vector256<double>.Zero;
+                    var acc7 = Vector256<double>.Zero;
+                    for (var k = 0; k < K; k++) {
+                        var bs = Avx.BroadcastScalarToVector256(b + k * bStride);
+                        var pa = a + (long)k * M + i0;
+                        acc0 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa), acc0);
+                        acc1 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 4), acc1);
+                        acc2 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 8), acc2);
+                        acc3 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 12), acc3);
+                        acc4 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 16), acc4);
+                        acc5 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 20), acc5);
+                        acc6 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 24), acc6);
+                        acc7 = Fma.MultiplyAdd(bs, Avx.LoadVector256(pa + 28), acc7);
+                    }
+                    Avx.Store(ret + i0, acc0);
+                    Avx.Store(ret + i0 + 4, acc1);
+                    Avx.Store(ret + i0 + 8, acc2);
+                    Avx.Store(ret + i0 + 12, acc3);
+                    Avx.Store(ret + i0 + 16, acc4);
+                    Avx.Store(ret + i0 + 20, acc5);
+                    Avx.Store(ret + i0 + 24, acc6);
+                    Avx.Store(ret + i0 + 28, acc7);
+                }
+    
+                var i4End = iMrEnd + ((iPanelEnd - iMrEnd) / 4) * 4;
+                for (var i0 = iMrEnd; i0 < i4End; i0 += 4) {
+                    var acc = Vector256<double>.Zero;
+                    for (var k = 0; k < K; k++)
+                        acc = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(b + k * bStride), Avx.LoadVector256(a + (long)k * M + i0), acc);
+                    Avx.Store(ret + i0, acc);
+                }
+    
+                for (var i = i4End; i < iPanelEnd; i++) {
+                    var sum = 0d;
+                    for (var k = 0; k < K; k++)
+                        sum += a[(long)k * M + i] * b[k * bStride];
+                    ret[i] = sum;
+                }
+            }
+
+            if (panels > 1 && (long)M * K >= MinimumGemmWorkForParallel)
+                Parallel.For(0, panels, DoPanel);
+            else
+                for (var ip = 0; ip < panels; ip++)
+                    DoPanel(ip);
+        }
+    
+        /// <summary>
+        /// Portable GEMV fallback using <see cref="Vector{T}"/>: single accumulation vector over
+        /// a's contiguous columns scaled by broadcast b scalars.
+        /// </summary>
+        static unsafe void GemvGeneric(T* a, T* b, long bStride, int K, int M, T* ret)
+        {
+            for (var i = 0; i < M; i++)
+                ret[i] = default;
+            var vectorSize = Vector<T>.Count;
+            var full = M - (M % vectorSize);
+            for (var k = 0; k < K; k++) {
+                var bv = new Vector<T>(b[k * bStride]);
+                var pa = a + (long)k * M;
+                for (var i = 0; i < full; i += vectorSize)
+                    Vector.StoreUnsafe(Vector.LoadUnsafe(ref *(ret + i)) + Vector.LoadUnsafe(ref *(pa + i)) * bv, ref *(ret + i));
+                for (var i = full; i < M; i++)
+                    ret[i] += pa[i] * b[k * bStride];
+            }
+        }
+    
+        /// <summary>
+        /// AVX2+FMA AXPY microkernel: 8 output columns accumulated in ymm registers, streamed
+        /// over k against contiguous 8-row runs of <c>a</c>, inside 64-row panels (parallelised).
+        /// <para>a: column-major M x K — column k at a[k * M]</para>
+        /// <para>b: column-major K x N (contiguous B) or N x K (transposed B, strided scalar reads)</para>
+        /// <para>ret: column-major M x N — ret[j * M + i]</para>
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        internal static unsafe void AxpyFloat(float* a, float* b, bool bTransposed, int K, int M, int N, int ldb, float* ret, float* bias = null, int lda = -1)
+        {
+            const int NB = 8;
+            const int MBLK = 64;
+            if (lda < 0) // T10: leading dimension of `a` (defaults to the exact M stride; the caller may pad it)
+                lda = M;
+            // Address of b's scalar for (k, j):  contiguous B: (j * ldb + k);  transposed B: (k * ldb + j)
+            // Unified: b + (bTransposed ? j : j * ldb) + k * (bTransposed ? ldb : 1), columns spaced by (bTransposed ? 1 : ldb).
+            var step = bTransposed ? 1 : ldb;
+            var kStep = bTransposed ? ldb : 1;
+
+            var panels = (M + MBLK - 1) / MBLK;
+            void DoPanel(int ip) {
+                var iPanel = ip * MBLK;
+                var iPanelEnd = Math.Min(iPanel + MBLK, M);
+                var nFull = N - (N % NB);
+                var iAlignedEnd = iPanel + ((iPanelEnd - iPanel) / 8) * 8;
+
+                // j-outer: the NB-column b tile stays L2-resident across all i-blocks of the panel.
+                for (var jStart = 0; jStart < nFull; jStart += NB) {
+                    for (var i0 = iPanel; i0 < iAlignedEnd; i0 += 8) {
+                        var acc0 = Vector256<float>.Zero;
+                        var acc1 = Vector256<float>.Zero;
+                        var acc2 = Vector256<float>.Zero;
+                        var acc3 = Vector256<float>.Zero;
+                        var acc4 = Vector256<float>.Zero;
+                        var acc5 = Vector256<float>.Zero;
+                        var acc6 = Vector256<float>.Zero;
+                        var acc7 = Vector256<float>.Zero;
+                        var p0 = b + (long)(bTransposed ? jStart : jStart * (long)step);
+                        for (var k = 0; k < K; k++) {
+                            var aVec = Avx.LoadVector256(a + (long)k * lda + i0);
+                            var p = p0 + (long)k * kStep;
+                            acc0 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p), aVec, acc0);
+                            acc1 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + step), aVec, acc1);
+                            acc2 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 2L * step), aVec, acc2);
+                            acc3 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 3L * step), aVec, acc3);
+                            acc4 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 4L * step), aVec, acc4);
+                            acc5 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 5L * step), aVec, acc5);
+                            acc6 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 6L * step), aVec, acc6);
+                            acc7 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 7L * step), aVec, acc7);
+                        }
+                        var pr = ret + (long)jStart * M + i0;
+                        if (bias is not null) {
+                            Avx.Store(pr, Avx.Add(acc0, Avx.BroadcastScalarToVector256(bias + jStart)));
+                            Avx.Store(pr + M, Avx.Add(acc1, Avx.BroadcastScalarToVector256(bias + jStart + 1)));
+                            Avx.Store(pr + 2L * M, Avx.Add(acc2, Avx.BroadcastScalarToVector256(bias + jStart + 2)));
+                            Avx.Store(pr + 3L * M, Avx.Add(acc3, Avx.BroadcastScalarToVector256(bias + jStart + 3)));
+                            Avx.Store(pr + 4L * M, Avx.Add(acc4, Avx.BroadcastScalarToVector256(bias + jStart + 4)));
+                            Avx.Store(pr + 5L * M, Avx.Add(acc5, Avx.BroadcastScalarToVector256(bias + jStart + 5)));
+                            Avx.Store(pr + 6L * M, Avx.Add(acc6, Avx.BroadcastScalarToVector256(bias + jStart + 6)));
+                            Avx.Store(pr + 7L * M, Avx.Add(acc7, Avx.BroadcastScalarToVector256(bias + jStart + 7)));
+                        }
+                        else {
+                            Avx.Store(pr, acc0);
+                            Avx.Store(pr + M, acc1);
+                            Avx.Store(pr + 2L * M, acc2);
+                            Avx.Store(pr + 3L * M, acc3);
+                            Avx.Store(pr + 4L * M, acc4);
+                            Avx.Store(pr + 5L * M, acc5);
+                            Avx.Store(pr + 6L * M, acc6);
+                            Avx.Store(pr + 7L * M, acc7);
+                        }
+                    }
+                }
+
+                // Trailing columns (< NB): single-column AXPY over the aligned row blocks.
+                for (var j2 = nFull; j2 < N; j2++) {
+                    var start = b + (long)(bTransposed ? j2 : j2 * (long)ldb);
+                    for (var i0 = iPanel; i0 < iAlignedEnd; i0 += 8) {
+                        var acc = Vector256<float>.Zero;
+                        for (var k = 0; k < K; k++)
+                            acc = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(start + (long)k * kStep), Avx.LoadVector256(a + (long)k * lda + i0), acc);
+                        if (bias is not null)
+                            acc = Avx.Add(acc, Avx.BroadcastScalarToVector256(bias + j2));
+                        Avx.Store(ret + (long)j2 * M + i0, acc);
+                    }
+                }
+
+                // Trailing rows (< 8 in the panel): scalar dot products.
+                for (var i = iAlignedEnd; i < iPanelEnd; i++) {
+                    for (var j = 0; j < N; j++) {
+                        var sum = 0f;
+                        for (var k = 0; k < K; k++) {
+                            var bs = bTransposed ? b[(long)k * ldb + j] : b[(long)j * ldb + k];
+                            sum += a[(long)k * lda + i] * bs;
+                        }
+                        if (bias is not null)
+                            sum += bias[j];
+                        ret[(long)j * M + i] = sum;
+                    }
+                }
+            }
+
+            if (panels > 1 && (long)M * N * K >= MinimumGemmWorkForParallel)
+                Parallel.For(0, panels, DoPanel);
+            else
+                for (var ip = 0; ip < panels; ip++)
+                    DoPanel(ip);
+        }
+
+        /// <summary>
+        /// Portable AXPY fallback using <see cref="Vector{T}"/>: one output column at a time,
+        /// accumulating contiguous runs of <c>a</c> scaled by broadcast b scalars into a rented
+        /// column buffer. Correct for any operand size; used when the AVX2 float path is
+        /// unavailable.
+        /// </summary>
+        internal static unsafe void AxpyGeneric(T* a, T* b, bool bTransposed, int K, int M, int N, int ldb, T* ret, T* bias = null, int lda = -1)
+        {
+            if (lda < 0) // T10: leading dimension of `a` (defaults to the exact M stride; the caller may pad it)
+                lda = M;
+            void Column(int j) {
+                using var temp = SpanOwner<T>.Allocate((int)M);
+                var col = temp.Span;
+                col.Clear();
+                var vectorSize = Vector<T>.Count;
+                var full = M - (M % vectorSize);
+                ref var colRef = ref MemoryMarshal.GetReference(col);
+                for (var k = 0; k < K; k++) {
+                    var bs = bTransposed ? b[(long)k * ldb + j] : b[(long)j * ldb + k];
+                    var bv = new Vector<T>(bs);
+                    var pa = a + (long)k * lda;
+                    for (var i = 0; i < full; i += vectorSize)
+                        Vector.StoreUnsafe(Vector.LoadUnsafe(ref *(pa + i)) * bv + Vector.LoadUnsafe(ref colRef, (nuint)i), ref colRef, (nuint)i);
+                    for (var i = full; i < M; i++)
+                        col[i] += pa[i] * bs;
+                }
+                var pr = ret + (long)j * M;
+                if (bias is not null) {
+                    var biasValue = bias[j];
+                    for (var i = 0; i < M; i++)
+                        pr[i] = col[i] + biasValue;
+                }
+                else {
+                    for (var i = 0; i < M; i++)
+                        pr[i] = col[i];
+                }
+            }
+
+            if (N > 1 && (long)M * N * K >= MinimumGemmWorkForParallel)
+                Parallel.For(0, N, Column);
+            else
+                for (var j = 0; j < N; j++)
+                    Column(j);
+        }
+
+        /// <summary>
+        /// AVX2+FMA AXPY microkernel for <see cref="double"/> (T6): same shape as
+        /// <see cref="AxpyFloat"/> with 8 output columns accumulated in ymm registers (4 doubles
+        /// each), 4-wide row blocks inside 64-row panels (parallelised), j-outer for b-tile L2
+        /// residency, and the same strided-B addressing for the transposed-<c>b</c> variant.
+        /// <para>a: column-major M x K — column k at a[k * M]</para>
+        /// <para>b: column-major K x N (contiguous B) or N x K (transposed B, strided scalar reads)</para>
+        /// <para>ret: column-major M x N — ret[j * M + i]</para>
+        /// </summary>
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+        internal static unsafe void AxpyDouble(double* a, double* b, bool bTransposed, int K, int M, int N, int ldb, double* ret, double* bias = null, int lda = -1)
+        {
+            const int NB = 8;
+            const int MBLK = 64;
+            if (lda < 0) // T10: leading dimension of `a` (defaults to the exact M stride; the caller may pad it)
+                lda = M;
+            var step = bTransposed ? 1 : ldb;
+            var kStep = bTransposed ? ldb : 1;
+
+            var panels = (M + MBLK - 1) / MBLK;
+            void DoPanel(int ip) {
+                var iPanel = ip * MBLK;
+                var iPanelEnd = Math.Min(iPanel + MBLK, M);
+                var nFull = N - (N % NB);
+                var iAlignedEnd = iPanel + ((iPanelEnd - iPanel) / 4) * 4;
+
+                // j-outer: the NB-column b tile stays L2-resident across all i-blocks of the panel.
+                for (var jStart = 0; jStart < nFull; jStart += NB) {
+                    for (var i0 = iPanel; i0 < iAlignedEnd; i0 += 4) {
+                        var acc0 = Vector256<double>.Zero;
+                        var acc1 = Vector256<double>.Zero;
+                        var acc2 = Vector256<double>.Zero;
+                        var acc3 = Vector256<double>.Zero;
+                        var acc4 = Vector256<double>.Zero;
+                        var acc5 = Vector256<double>.Zero;
+                        var acc6 = Vector256<double>.Zero;
+                        var acc7 = Vector256<double>.Zero;
+                        var p0 = b + (long)(bTransposed ? jStart : jStart * (long)step);
+                        for (var k = 0; k < K; k++) {
+                            var aVec = Avx.LoadVector256(a + (long)k * lda + i0);
+                            var p = p0 + (long)k * kStep;
+                            acc0 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p), aVec, acc0);
+                            acc1 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + step), aVec, acc1);
+                            acc2 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 2L * step), aVec, acc2);
+                            acc3 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 3L * step), aVec, acc3);
+                            acc4 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 4L * step), aVec, acc4);
+                            acc5 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 5L * step), aVec, acc5);
+                            acc6 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 6L * step), aVec, acc6);
+                            acc7 = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(p + 7L * step), aVec, acc7);
+                        }
+                        var pr = ret + (long)jStart * M + i0;
+                        if (bias is not null) {
+                            Avx.Store(pr, Avx.Add(acc0, Avx.BroadcastScalarToVector256(bias + jStart)));
+                            Avx.Store(pr + M, Avx.Add(acc1, Avx.BroadcastScalarToVector256(bias + jStart + 1)));
+                            Avx.Store(pr + 2L * M, Avx.Add(acc2, Avx.BroadcastScalarToVector256(bias + jStart + 2)));
+                            Avx.Store(pr + 3L * M, Avx.Add(acc3, Avx.BroadcastScalarToVector256(bias + jStart + 3)));
+                            Avx.Store(pr + 4L * M, Avx.Add(acc4, Avx.BroadcastScalarToVector256(bias + jStart + 4)));
+                            Avx.Store(pr + 5L * M, Avx.Add(acc5, Avx.BroadcastScalarToVector256(bias + jStart + 5)));
+                            Avx.Store(pr + 6L * M, Avx.Add(acc6, Avx.BroadcastScalarToVector256(bias + jStart + 6)));
+                            Avx.Store(pr + 7L * M, Avx.Add(acc7, Avx.BroadcastScalarToVector256(bias + jStart + 7)));
+                        }
+                        else {
+                            Avx.Store(pr, acc0);
+                            Avx.Store(pr + M, acc1);
+                            Avx.Store(pr + 2L * M, acc2);
+                            Avx.Store(pr + 3L * M, acc3);
+                            Avx.Store(pr + 4L * M, acc4);
+                            Avx.Store(pr + 5L * M, acc5);
+                            Avx.Store(pr + 6L * M, acc6);
+                            Avx.Store(pr + 7L * M, acc7);
+                        }
+                    }
+                }
+
+                // Trailing columns (< NB): single-column AXPY over the aligned row blocks.
+                for (var j2 = nFull; j2 < N; j2++) {
+                    var start = b + (long)(bTransposed ? j2 : j2 * (long)ldb);
+                    for (var i0 = iPanel; i0 < iAlignedEnd; i0 += 4) {
+                        var acc = Vector256<double>.Zero;
+                        for (var k = 0; k < K; k++)
+                            acc = Fma.MultiplyAdd(Avx.BroadcastScalarToVector256(start + (long)k * kStep), Avx.LoadVector256(a + (long)k * lda + i0), acc);
+                        if (bias is not null)
+                            acc = Avx.Add(acc, Avx.BroadcastScalarToVector256(bias + j2));
+                        Avx.Store(ret + (long)j2 * M + i0, acc);
+                    }
+                }
+
+                // Trailing rows (< 4 in the panel): scalar dot products.
+                for (var i = iAlignedEnd; i < iPanelEnd; i++) {
+                    for (var j = 0; j < N; j++) {
+                        var sum = 0d;
+                        for (var k = 0; k < K; k++) {
+                            var bs = bTransposed ? b[(long)k * ldb + j] : b[(long)j * ldb + k];
+                            sum += a[(long)k * lda + i] * bs;
+                        }
+                        if (bias is not null)
+                            sum += bias[j];
+                        ret[(long)j * M + i] = sum;
+                    }
+                }
+            }
+
+            if (panels > 1 && (long)M * N * K >= MinimumGemmWorkForParallel)
+                Parallel.For(0, panels, DoPanel);
+            else
+                for (var ip = 0; ip < panels; ip++)
+                    DoPanel(ip);
+        }
+
+        /// <summary>
         /// Blocked vectorized GEMM for any unmanaged floating point type T.
         /// <para>a: rows x size, row i at a[i * size]</para>
         /// <para>b: cols x size, row j at b[j * size]</para>
@@ -615,7 +1381,7 @@ namespace BrightData.LinearAlgebra
         /// accumulated in vector registers while k is streamed once, so the b tile stays in
         /// cache and each output row has its own independent FMA dependency chain.
         /// </remarks>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        [MethodImpl(MethodImplOptions.AggressiveOptimization)]
         static unsafe void MatrixMultiplyTiled3(T* a, T* b, int size, uint rows, uint cols, T* ret)
         {
             const int MBlock = 4;
@@ -625,7 +1391,7 @@ namespace BrightData.LinearAlgebra
             var jBlocks = (int)((cols + nBlock - 1) / nBlock);
             var totalTasks = iBlocks * jBlocks;
 
-            if (totalTasks > 1 && rows * cols >= Consts.MinimumSizeForParallel) {
+            if (totalTasks > 1 && (long)rows * cols * size >= MinimumGemmWorkForParallel) {
                 Parallel.For(0, totalTasks, task => {
                     var jb = task / iBlocks;
                     var ib = task - jb * iBlocks;
@@ -825,7 +1591,7 @@ namespace BrightData.LinearAlgebra
             var jBlocks = (N + J_BLOCK - 1) / J_BLOCK;
             var totalTasks = iBlocks * jBlocks;
 
-            if (totalTasks > 1 && (long)M * N >= Consts.MinimumSizeForParallel) {
+            if (totalTasks > 1 && (long)M * N * K >= MinimumGemmWorkForParallel) {
                 Parallel.For(0, totalTasks, task => {
                     var jb = task / iBlocks;
                     var ib = task - jb * iBlocks;

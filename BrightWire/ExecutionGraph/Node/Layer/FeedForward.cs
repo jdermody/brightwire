@@ -76,9 +76,7 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
         protected IMatrix<float> FeedForwardInternal(IMatrix<float> input, IMatrix<float> weight)
         {
-            var output = input.Multiply(weight);
-            output.AddToEachRow(Bias.Segment);
-            return output;
+            return input.MultiplyWithBias(weight, Bias.Segment);
         }
 
         public IMatrix<float> Forward(IMatrix<float> input) => FeedForwardInternal(input, Weight);

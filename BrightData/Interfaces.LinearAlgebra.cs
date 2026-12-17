@@ -1353,6 +1353,21 @@ namespace BrightData
         IMatrix<T> GetNewMatrixFromColumns(IEnumerable<uint> columnIndices);
 
         /// <summary>
+        /// Computes <c>this * other</c> and adds the <paramref name="bias"/> vector to each row
+        /// of the result (matrix[row, col] += bias[col]). The default implementation is
+        /// multiply-then-broadcast-add; fused implementations fold the bias into the multiply's
+        /// column stores so the result buffer is only touched once (T7).
+        /// </summary>
+        /// <param name="other">Right operand</param>
+        /// <param name="bias">Bias vector with at least other.ColumnCount entries</param>
+        /// <returns></returns>
+        IMatrix<T> MultiplyWithBias(IMatrix<T> other, IReadOnlyNumericSegment<T> bias) {
+            var ret = Multiply(other);
+            ret.AddToEachRow(bias);
+            return ret;
+        }
+
+        /// <summary>
         /// Adds a tensor segment to each row of this matrix (matrix will be modified in place)
         /// </summary>
         /// <param name="segment"></param>

@@ -11515,6 +11515,17 @@
             <param name="columnIndices">Column indices</param>
             <returns></returns>
         </member>
+        <member name="M:BrightData.IMatrix`1.MultiplyWithBias(BrightData.IMatrix{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Computes <c>this * other</c> and adds the <paramref name="bias"/> vector to each row
+            of the result (matrix[row, col] += bias[col]). The default implementation is
+            multiply-then-broadcast-add; fused implementations fold the bias into the multiply's
+            column stores so the result buffer is only touched once (T7).
+            </summary>
+            <param name="other">Right operand</param>
+            <param name="bias">Bias vector with at least other.ColumnCount entries</param>
+            <returns></returns>
+        </member>
         <member name="M:BrightData.IMatrix`1.AddToEachRow(BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
             Adds a tensor segment to each row of this matrix (matrix will be modified in place)
@@ -13282,6 +13293,25 @@
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.Multiply(BrightData.IVector{`0})">
             <inheritdoc />
         </member>
+        <member name="F:BrightData.LinearAlgebra.MutableMatrix`2.MaxOutputElementsForAxpyMultiply">
+            <summary>
+            Output-element threshold below which the transpose-free AXPY multiply path is used.
+            Above this the dot-product kernel + transpose wins (see the Phase 0 spike results in
+            plans/TransposeAllocationOptimisation.md: AXPY ≈ dot kernel or faster at ≤ 1024²,
+            1.8× slower at 2048² on a Core Ultra 7 265K).
+            </summary>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.MutableMatrix`2.MinimumGemmWorkForParallel">
+            <summary>
+            T11: minimum multiply work (output elements × reduction length, i.e. FMAs) before a
+            GEMM/GEMV/broadcast kernel is dispatched to <see cref="T:System.Threading.Tasks.Parallel"/>. Gating on *work*
+            rather than output area avoids paying tile-dispatch overhead for thin reductions
+            (large M·N but tiny K) where a serial pass wins.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.MultiplyWithBias(BrightData.IMatrix{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <inheritdoc />
+        </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.Multiply(BrightData.IMatrix{`0})">
             <inheritdoc />
         </member>
@@ -13342,11 +13372,97 @@
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.SubtractRowVector(BrightData.IReadOnlyNumericSegment{`0})">
             <inheritdoc />
         </member>
+        <member name="T:BrightData.LinearAlgebra.MutableMatrix`2.BroadcastOp">
+            <summary>
+            Element operation applied by <see cref="M:BrightData.LinearAlgebra.MutableMatrix`2.BroadcastInPlace(BrightData.IReadOnlyNumericSegment{`0},System.Boolean,BrightData.LinearAlgebra.MutableMatrix{`0,`1}.BroadcastOp)"/>.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.BroadcastInPlace(BrightData.IReadOnlyNumericSegment{`0},System.Boolean,BrightData.LinearAlgebra.MutableMatrix{`0,`1}.BroadcastOp)">
+            <summary>
+            T8: span/vectorised lowering shared by the five broadcast ops. Column-major layout:
+            each output column j is the contiguous run <c>data[j * RowCount, +RowCount)</c>. When
+            <paramref name="operandPerColumn"/> the operand entry <c>operand[j]</c> is broadcast
+            over column j (row broadcast per the interface docs: matrix[row,col] op= operand[col]);
+            otherwise the operand is a row vector zipped element-wise against every column
+            (matrix[row,col] op= operand[row]). Operands that are strided wrappers are
+            materialised once via <c>GetSpan</c>; a writable backing array is obtained via
+            <c>GetUnderlyingArray</c>, with an indexer fallback for non host-contiguous segments.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.IndexerBroadcast(BrightData.IReadOnlyNumericSegment{`0},System.Boolean,BrightData.LinearAlgebra.MutableMatrix{`0,`1}.BroadcastOp)">
+            <summary>
+            Indexer lowering of <see cref="M:BrightData.LinearAlgebra.MutableMatrix`2.BroadcastInPlace(BrightData.IReadOnlyNumericSegment{`0},System.Boolean,BrightData.LinearAlgebra.MutableMatrix{`0,`1}.BroadcastOp)"/> for segments without a writable
+            host array (device-backed); mirrors the previous <c>MapIndexedInPlace</c> behaviour.
+            </summary>
+        </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.SoftmaxPerRow">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.SoftmaxDerivativePerRow(BrightData.IReadOnlyNumericSegment{`0}[])">
             <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.MultiplyNoTranspose(BrightData.LinearAlgebra.LinearAlgebraProvider{`0},BrightData.IMatrix{`0},BrightData.IMatrix{`0},System.ReadOnlySpan{`0},System.Boolean)">
+            <summary>
+            AXPY (rank-1) multiply entry: computes <c>ret = a * b</c> (or <c>a * bᵀ</c> when
+            <paramref name="bTransposed"/>) reading both operands in their natural column-major
+            layout — no transposes and no scratch copies. Requires a.ColumnCount to match the
+            contracted dimension of b (checked by the caller). When <paramref name="bias"/> is
+            non-empty (T7), the fused epilogue adds <c>ret[:, j] += bias[j]</c> inside the kernel.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.GemvNoTranspose(BrightData.LinearAlgebra.LinearAlgebraProvider{`0},BrightData.IMatrix{`0},BrightData.IMatrix{`0},System.Boolean)">
+            <summary>
+            GEMV (T3): computes <c>ret = a * b</c> (or <c>a * bᵀ</c> when <paramref name="bTransposed"/>)
+            where the effective right operand is a single column — one output column accumulated with
+            vectorised broadcast-scalar FMA over the contiguous columns of <c>a</c>. Transpose-free at
+            every problem size (unlike the AXPY path it is not size-gated). Requires a.ColumnCount to
+            match the contracted dimension of b (checked by the caller).
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.GemvFloat(System.Single*,System.Single*,System.Int64,System.Int32,System.Int32,System.Single*)">
+            <summary>
+            AVX2+FMA GEMV: 64-row panels (8 ymm accumulators for ILP) processed against the b column,
+            broadcast scalar-per-k, streamed over a's contiguous columns. Parallelised over row panels.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.GemvDouble(System.Double*,System.Double*,System.Int64,System.Int32,System.Int32,System.Double*)">
+            <summary>
+            AVX2+FMA GEMV for <see cref="T:System.Double"/>: 32-row panels (8 ymm accumulators of 4 doubles).
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.GemvGeneric(`0*,`0*,System.Int64,System.Int32,System.Int32,`0*)">
+            <summary>
+            Portable GEMV fallback using <see cref="T:System.Numerics.Vector`1"/>: single accumulation vector over
+            a's contiguous columns scaled by broadcast b scalars.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.AxpyFloat(System.Single*,System.Single*,System.Boolean,System.Int32,System.Int32,System.Int32,System.Int32,System.Single*,System.Single*,System.Int32)">
+            <summary>
+            AVX2+FMA AXPY microkernel: 8 output columns accumulated in ymm registers, streamed
+            over k against contiguous 8-row runs of <c>a</c>, inside 64-row panels (parallelised).
+            <para>a: column-major M x K — column k at a[k * M]</para>
+            <para>b: column-major K x N (contiguous B) or N x K (transposed B, strided scalar reads)</para>
+            <para>ret: column-major M x N — ret[j * M + i]</para>
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.AxpyGeneric(`0*,`0*,System.Boolean,System.Int32,System.Int32,System.Int32,System.Int32,`0*,`0*,System.Int32)">
+            <summary>
+            Portable AXPY fallback using <see cref="T:System.Numerics.Vector`1"/>: one output column at a time,
+            accumulating contiguous runs of <c>a</c> scaled by broadcast b scalars into a rented
+            column buffer. Correct for any operand size; used when the AVX2 float path is
+            unavailable.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.AxpyDouble(System.Double*,System.Double*,System.Boolean,System.Int32,System.Int32,System.Int32,System.Int32,System.Double*,System.Double*,System.Int32)">
+            <summary>
+            AVX2+FMA AXPY microkernel for <see cref="T:System.Double"/> (T6): same shape as
+            <see cref="M:BrightData.LinearAlgebra.MutableMatrix`2.AxpyFloat(System.Single*,System.Single*,System.Boolean,System.Int32,System.Int32,System.Int32,System.Int32,System.Single*,System.Single*,System.Int32)"/> with 8 output columns accumulated in ymm registers (4 doubles
+            each), 4-wide row blocks inside 64-row panels (parallelised), j-outer for b-tile L2
+            residency, and the same strided-B addressing for the transposed-<c>b</c> variant.
+            <para>a: column-major M x K — column k at a[k * M]</para>
+            <para>b: column-major K x N (contiguous B) or N x K (transposed B, strided scalar reads)</para>
+            <para>ret: column-major M x N — ret[j * M + i]</para>
+            </summary>
         </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.MatrixMultiplyTiled3(`0*,`0*,System.Int32,System.UInt32,System.UInt32,`0*)">
             <summary>
