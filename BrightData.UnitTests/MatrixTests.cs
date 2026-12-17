@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Linq;
+using System.Runtime.Intrinsics.X86;
 using BrightData.Helper;
 using BrightData.LinearAlgebra;
 using BrightData.UnitTests.Helper;
@@ -8,6 +9,7 @@ using Xunit;
 
 namespace BrightData.UnitTests
 {
+    [Collection("Cuda")]
     public class MatrixTests : CudaBase
     {
         [Fact]
@@ -274,6 +276,516 @@ namespace BrightData.UnitTests
         public void MatrixTranspose6()
         {
             Transpose(500, 500);
+        }
+
+        // ===== Differential tests for the AXPY (no-transpose) multiply dispatch =====
+
+        void AXPYMultiplyAgainstReference(uint rows, uint inner, uint cols)
+        {
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(inner, cols, (k, j) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var ret = a.Multiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(cols);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    float expected = 0;
+                    for (var k = 0u; k < inner; k++)
+                        expected += a[i, k] * b[k, j];
+                    ret[i, j].Should().BeApproximately(expected, 1e-3f, $"[{i},{j}] of {rows}x{inner} * {inner}x{cols}");
+                }
+        }
+
+        void TransposeAndMultiplyAgainstReference(uint rows, uint kRows, uint cols)
+        {
+            // a: rows x cols (contracted on cols) ; b: kRows x cols (transposed) => result rows x kRows
+            using var a = _cpu.CreateMatrix(rows, cols, (i, k) => (float)(((i * 29 + k * 11) % 21) - 10) * 0.25f);
+            using var b = _cpu.CreateMatrix(kRows, cols, (j, k) => (float)(((j * 9 + k * 19) % 17) - 8) * 0.125f);
+            using var ret = a.TransposeAndMultiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(kRows);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < kRows; j++) {
+                    float expected = 0;
+                    for (var k = 0u; k < cols; k++)
+                        expected += a[i, k] * b[j, k];
+                    ret[i, j].Should().BeApproximately(expected, 1e-3f, $"[{i},{j}] of {rows}x{cols} * ({kRows}x{cols})T");
+                }
+        }
+
+        [Theory]
+        [InlineData(2, 3, 4)]      // tiny
+        [InlineData(8, 8, 8)]      // exact vector/tile
+        [InlineData(8, 8, 3)]      // N < 8 (fewer columns than NB)
+        [InlineData(3, 7, 2)]      // all tails
+        [InlineData(17, 33, 9)]    // row + col tails
+        [InlineData(33, 17, 65)]   // several panels
+        [InlineData(64, 256, 64)]  // exact panel width
+        [InlineData(256, 512, 256)] // large, AXPY dispatch
+        [InlineData(512, 512, 512)] // large square
+        public void AXPYMultiplyShapes(uint rows, uint inner, uint cols) => AXPYMultiplyAgainstReference(rows, inner, cols);
+
+        [Theory]
+        [InlineData(2, 4, 3)]
+        [InlineData(8, 8, 8)]
+        [InlineData(8, 3, 8)]
+        [InlineData(3, 2, 7)]
+        [InlineData(17, 9, 33)]
+        [InlineData(65, 65, 65)]
+        [InlineData(512, 256, 512)]
+        public void TransposeAndMultiplyShapes(uint rows, uint kRows, uint cols) => TransposeAndMultiplyAgainstReference(rows, kRows, cols);
+
+        // ===== Phase 5 (T10): padded-lda path for M % 1024 == 0 =====
+
+        // Scalar references stay cheap by keeping inner*cols small while M hits the padding gate.
+        [Theory]
+        [InlineData(1024, 4, 8)]    // gate fires (M % 1024 == 0), N < NB
+        [InlineData(1024, 16, 16)]  // gate fires, NB block + aligned rows
+        [InlineData(1024, 8, 64)]   // gate fires, multiple NB blocks
+        [InlineData(1024, 33, 4)]   // gate fires, odd inner
+        [InlineData(2048, 1, 16)]   // gate fires at M = 2048
+        [InlineData(2048, 2, 64)]
+        [InlineData(1000, 16, 16)]  // gate does NOT fire (nearby non-multiple)
+        [InlineData(1024, 16, 17)]  // gate fires, trailing column
+        public void PaddedLdaMultiplyShapes(uint rows, uint inner, uint cols) => AXPYMultiplyAgainstReference(rows, inner, cols);
+
+        [Theory]
+        [InlineData(1024, 4, 16)]   // strided-B orientation with padded a
+        [InlineData(2048, 16, 4)]
+        public void PaddedLdaTransposeAndMultiplyShapes(uint rows, uint kRows, uint cols) => TransposeAndMultiplyAgainstReference(rows, kRows, cols);
+
+        [Fact]
+        public void PaddedLdaDoubleMultiply()
+        {
+            // double instantiation through the same padded path
+            const uint rows = 1024, inner = 4, cols = 8;
+            using var lap = new LinearAlgebraProvider<double>(_context);
+            using var a = lap.CreateMatrix(rows, inner, (i, k) => ((int)((i * 31 + k * 17) % 23) - 11) * 0.25);
+            using var b = lap.CreateMatrix(inner, cols, (k, j) => ((int)((k * 13 + j * 7) % 19) - 9) * 0.125);
+            using var ret = a.Multiply(b);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    double expected = 0;
+                    for (var k = 0u; k < inner; k++)
+                        expected += a[i, k] * b[k, j];
+                    ret[i, j].Should().BeApproximately(expected, 1e-8, $"padded double [{i},{j}]");
+                }
+        }
+
+        [Fact]
+        public void PaddedLdaMultiplyWithBias()
+        {
+            // fused-bias epilogue through the padded path
+            const uint rows = 1024, inner = 4, cols = 8;
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(inner, cols, (k, j) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var bias = _cpu.CreateVector(cols, j => (float)(((j * 23 + 5) % 13) - 6) * 0.5f);
+            using var ret = a.MultiplyWithBias(b, bias.Segment);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    float expected = bias[j];
+                    for (var k = 0u; k < inner; k++)
+                        expected += a[i, k] * b[k, j];
+                    ret[i, j].Should().BeApproximately(expected, 1e-3f, $"padded bias [{i},{j}]");
+                }
+        }
+
+        // ===== Phase 2 (T6): double AVX2+Fma AXPY instantiation =====
+
+        static double AxpyValue(int i, int j) => (((i * 31 + j * 17) % 23) - 11) * 0.125;
+
+        /// <summary>
+        /// Differential test for the double AXPY kernel pair: the AVX2+Fma instantiation must
+        /// match the portable <c>Vector<T></c> fallback (and a scalar reference) on a battery
+        /// of shapes and both B orientations. Skipped on non-AVX2 hardware, where production
+        /// already routes to the generic path.
+        /// </summary>
+        unsafe void AxpyDoubleKernelAgainstGeneric(uint m, uint k, uint n, bool bTransposed)
+        {
+            if (!Avx2.IsSupported || !Fma.IsSupported)
+                return;
+
+            // a: column-major m x k — a[col * m + row] == a[row, col]
+            var a = new double[m * k];
+            for (var col = 0u; col < k; col++)
+                for (var row = 0u; row < m; row++)
+                    a[col * m + row] = AxpyValue((int)row, (int)col);
+
+            // effective b is k x n: contiguous => stored k x n; transposed => stored n x k (bᵀ)
+            var ldb = bTransposed ? (int)n : (int)k;
+            var b = new double[ldb * (bTransposed ? (int)k : (int)n)];
+            if (bTransposed) {
+                for (var col = 0u; col < k; col++)
+                    for (var row = 0u; row < n; row++)
+                        b[col * n + row] = AxpyValue((int)row, (int)col);
+            }
+            else {
+                for (var col = 0u; col < n; col++)
+                    for (var row = 0u; row < k; row++)
+                        b[col * k + row] = AxpyValue((int)row, (int)col);
+            }
+
+            var retAvx = new double[m * n];
+            var retGeneric = new double[m * n];
+            fixed (double* aP = a)
+            fixed (double* bP = b)
+            fixed (double* avxP = retAvx)
+            fixed (double* genP = retGeneric) {
+                MutableMatrix<double, LinearAlgebraProvider<double>>.AxpyDouble(aP, bP, bTransposed, (int)k, (int)m, (int)n, ldb, avxP);
+                MutableMatrix<double, LinearAlgebraProvider<double>>.AxpyGeneric(aP, bP, bTransposed, (int)k, (int)m, (int)n, ldb, genP);
+            }
+
+            for (var j = 0u; j < n; j++)
+                for (var i = 0u; i < m; i++) {
+                    double expected = 0;
+                    for (var q = 0u; q < k; q++)
+                        expected += AxpyValue((int)i, (int)q) * (bTransposed ? AxpyValue((int)j, (int)q) : AxpyValue((int)q, (int)j));
+                    var idx = (int)(j * m + i);
+                    var tag = $"of {m}x{k} * {(bTransposed ? $"({n}x{k})T" : $"{k}x{n}")}";
+                    retAvx[idx].Should().BeApproximately(expected, 1e-8, $"AVX double [{i},{j}] {tag}");
+                    retGeneric[idx].Should().BeApproximately(expected, 1e-8, $"generic double [{i},{j}] {tag}");
+                }
+        }
+
+        [Theory]
+        [InlineData(2, 3, 4, false)]
+        [InlineData(2, 3, 4, true)]
+        [InlineData(8, 8, 8, false)]
+        [InlineData(8, 8, 8, true)]
+        [InlineData(8, 8, 3, false)]   // N < NB
+        [InlineData(8, 8, 3, true)]
+        [InlineData(3, 7, 2, false)]   // all tails
+        [InlineData(3, 7, 2, true)]
+        [InlineData(17, 33, 9, false)] // row + column tails
+        [InlineData(17, 33, 9, true)]
+        [InlineData(65, 17, 65, false)]// several panels
+        [InlineData(65, 17, 65, true)]
+        [InlineData(64, 64, 64, false)]// exact panel
+        [InlineData(129, 129, 129, false)]
+        [InlineData(129, 129, 129, true)]
+        [InlineData(256, 64, 33, false)]
+        [InlineData(33, 256, 65, true)]
+        public void AxpyDoubleKernelMatchesGeneric(uint m, uint k, uint n, bool bTransposed) => AxpyDoubleKernelAgainstGeneric(m, k, n, bTransposed);
+
+        void DoubleMultiplyAgainstReference(uint rows, uint inner, uint cols)
+        {
+            using var lap = new LinearAlgebraProvider<double>(_context);
+            using var a = lap.CreateMatrix(rows, inner, (i, k) => ((int)((i * 31 + k * 17) % 23) - 11) * 0.25);
+            using var b = lap.CreateMatrix(inner, cols, (k, j) => ((int)((k * 13 + j * 7) % 19) - 9) * 0.125);
+            using var ret = a.Multiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(cols);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    double expected = 0;
+                    for (var k = 0u; k < inner; k++)
+                        expected += a[i, k] * b[k, j];
+                    ret[i, j].Should().BeApproximately(expected, 1e-8, $"double [{i},{j}] of {rows}x{inner} * {inner}x{cols}");
+                }
+        }
+
+        [Theory]
+        [InlineData(2, 3, 4)]
+        [InlineData(8, 8, 3)]
+        [InlineData(3, 7, 2)]
+        [InlineData(17, 33, 9)]
+        [InlineData(65, 17, 65)]
+        [InlineData(257, 129, 65)]
+        [InlineData(320, 64, 320)]
+        [InlineData(512, 512, 512)]
+        public void DoubleMultiplyShapes(uint rows, uint inner, uint cols) => DoubleMultiplyAgainstReference(rows, inner, cols);
+
+        void DoubleTransposeAndMultiplyAgainstReference(uint rows, uint kRows, uint cols)
+        {
+            using var lap = new LinearAlgebraProvider<double>(_context);
+            using var a = lap.CreateMatrix(rows, cols, (i, k) => ((int)((i * 29 + k * 11) % 21) - 10) * 0.25);
+            using var b = lap.CreateMatrix(kRows, cols, (j, k) => ((int)((j * 9 + k * 19) % 17) - 8) * 0.125);
+            using var ret = a.TransposeAndMultiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(kRows);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < kRows; j++) {
+                    double expected = 0;
+                    for (var k = 0u; k < cols; k++)
+                        expected += a[i, k] * b[j, k];
+                    ret[i, j].Should().BeApproximately(expected, 1e-8, $"double [{i},{j}] of {rows}x{cols} * ({kRows}x{cols})T");
+                }
+        }
+
+        [Theory]
+        [InlineData(2, 4, 3)]
+        [InlineData(8, 3, 8)]
+        [InlineData(17, 9, 33)]
+        [InlineData(65, 65, 65)]
+        [InlineData(129, 65, 129)]
+        public void DoubleTransposeAndMultiplyShapes(uint rows, uint kRows, uint cols) => DoubleTransposeAndMultiplyAgainstReference(rows, kRows, cols);
+
+        // ===== Phase 2 (T3): GEMV fast path (N == 1), both orientations =====
+
+        void GEMVMultiplyAgainstReference(uint rows, uint inner)
+        {
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(inner, 1u, (k, j) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var ret = a.Multiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(1);
+            var tolerance = Math.Max(1e-3f, inner * 1e-6f);
+            for (var i = 0u; i < rows; i++) {
+                float expected = 0;
+                for (var k = 0u; k < inner; k++)
+                    expected += a[i, k] * b[k, 0];
+                ret[i, 0u].Should().BeApproximately(expected, tolerance, $"GEMV [{i}] of {rows}x{inner} * {inner}x1");
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 1)]
+        [InlineData(3, 7)]
+        [InlineData(8, 8)]
+        [InlineData(9, 7)]
+        [InlineData(3, 9)]
+        [InlineData(63, 65)]
+        [InlineData(64, 64)]
+        [InlineData(65, 63)]
+        [InlineData(512, 511)]
+        [InlineData(1024, 1024)]
+        [InlineData(2048, 3)]
+        [InlineData(1000, 33)]
+        public void GEMVMultiplyShapes(uint rows, uint inner) => GEMVMultiplyAgainstReference(rows, inner);
+
+        void GEMVTransposeAndMultiplyAgainstReference(uint rows, uint inner)
+        {
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(1u, inner, (j, k) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var ret = a.TransposeAndMultiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(1);
+            var tolerance = Math.Max(1e-3f, inner * 1e-6f);
+            for (var i = 0u; i < rows; i++) {
+                float expected = 0;
+                for (var k = 0u; k < inner; k++)
+                    expected += a[i, k] * b[0, k];
+                ret[i, 0u].Should().BeApproximately(expected, tolerance, $"GEMV-T [{i}] of {rows}x{inner} * (1x{inner})T");
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 1)]
+        [InlineData(3, 7)]
+        [InlineData(8, 8)]
+        [InlineData(65, 65)]
+        [InlineData(511, 512)]
+        [InlineData(1024, 1024)]
+        [InlineData(2048, 3)]
+        public void GEMVTransposeAndMultiplyShapes(uint rows, uint inner) => GEMVTransposeAndMultiplyAgainstReference(rows, inner);
+
+        [Theory]
+        [InlineData(9, 7)]
+        [InlineData(64, 64)]
+        [InlineData(2048, 1024)]
+        public void GEMVMultiplyShapesDouble(uint rows, uint inner)
+        {
+            using var lap = new LinearAlgebraProvider<double>(_context);
+            using var a = lap.CreateMatrix(rows, inner, (i, k) => ((int)((i * 31 + k * 17) % 23) - 11) * 0.25);
+            using var b = lap.CreateMatrix(inner, 1u, (k, j) => ((int)((k * 13 + j * 7) % 19) - 9) * 0.125);
+            using var ret = a.Multiply(b);
+
+            ret.RowCount.Should().Be(rows);
+            ret.ColumnCount.Should().Be(1);
+            for (var i = 0u; i < rows; i++) {
+                double expected = 0;
+                for (var k = 0u; k < inner; k++)
+                    expected += a[i, k] * b[k, 0];
+                ret[i, 0u].Should().BeApproximately(expected, 1e-8, $"double GEMV [{i}] of {rows}x{inner} * {inner}x1");
+            }
+        }
+
+        [Fact]
+        public void GEMVViaVectorOverload()
+        {
+            const uint rows = 33, inner = 17;
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var v = _cpu.CreateVector(inner, q => (float)(((q * 13) % 19) - 9) * 0.125f);
+            using var ret = a.Multiply(v);
+
+            ret.Size.Should().Be(rows);
+            for (var i = 0u; i < rows; i++) {
+                float expected = 0;
+                for (var k = 0u; k < inner; k++)
+                    expected += a[i, k] * v[k];
+                ret[i].Should().BeApproximately(expected, 1e-3f, $"GEMV vector [{i}]");
+            }
+        }
+
+        [Fact]
+        public void GEMVViaVectorOverloadDouble()
+        {
+            const uint rows = 200, inner = 100;
+            using var lap = new LinearAlgebraProvider<double>(_context);
+            using var a = lap.CreateMatrix(rows, inner, (i, k) => ((int)((i * 31 + k * 17) % 23) - 11) * 0.25);
+            using var v = lap.CreateVector(inner, q => ((int)((q * 13) % 19) - 9) * 0.125);
+            using var ret = a.Multiply(v);
+
+            ret.Size.Should().Be(rows);
+            for (var i = 0u; i < rows; i++) {
+                double expected = 0;
+                for (var k = 0u; k < inner; k++)
+                    expected += a[i, k] * v[k];
+                ret[i].Should().BeApproximately(expected, 1e-8, $"double GEMV vector [{i}]");
+            }
+        }
+
+        // ===== Phase 3 (T7): fused bias epilogue =====
+
+        void MultiplyWithBiasAgainstUnfused(uint rows, uint inner, uint cols)
+        {
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(inner, cols, (k, j) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var bias = _cpu.CreateVector(cols, j => (float)(((j * 23 + 5) % 13) - 6) * 0.5f);
+
+            using var fused = a.MultiplyWithBias(b, bias.Segment);
+            using var unfused = a.Multiply(b);
+            unfused.AddToEachRow(bias.Segment);
+
+            fused.RowCount.Should().Be(rows);
+            fused.ColumnCount.Should().Be(cols);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++)
+                    fused[i, j].Should().Be(unfused[i, j], $"fused [{i},{j}] of {rows}x{inner} * {inner}x{cols}");
+        }
+
+        [Theory]
+        [InlineData(2, 3, 4)]
+        [InlineData(8, 8, 3)]     // N < NB (8) — trailing-column epilogue
+        [InlineData(3, 7, 9)]     // row tails + full NB block
+        [InlineData(17, 33, 11)]  // row tails + trailing columns
+        [InlineData(64, 64, 64)]
+        [InlineData(65, 17, 65)]
+        [InlineData(512, 128, 512)]
+        [InlineData(2048, 64, 1024)] // above-threshold fallback (output 2^21 > 2^20)
+        [InlineData(33, 16, 1)]      // GEMV fallback
+        public void MultiplyWithBiasMatchesUnfused(uint rows, uint inner, uint cols) => MultiplyWithBiasAgainstUnfused(rows, inner, cols);
+
+        [Fact]
+        public void MultiplyWithBiasScalarReference()
+        {
+            const uint rows = 9, inner = 5, cols = 7;
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (float)(((i * 31 + k * 17) % 23) - 11) * 0.25f);
+            using var b = _cpu.CreateMatrix(inner, cols, (k, j) => (float)(((k * 13 + j * 7) % 19) - 9) * 0.125f);
+            using var bias = _cpu.CreateVector(cols, j => (float)(((j * 23 + 5) % 13) - 6) * 0.5f);
+            using var ret = a.MultiplyWithBias(b, bias.Segment);
+
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    float expected = bias[j];
+                    for (var k = 0u; k < inner; k++)
+                        expected += a[i, k] * b[k, j];
+                    ret[i, j].Should().BeApproximately(expected, 1e-3f, $"fused bias [{i},{j}]");
+                }
+        }
+
+        [Fact]
+        public void MultiplyWithBiasWrapsUnderlyingSegments()
+        {
+            // bias provided as a strided wrapper (a matrix row) — exercises the operand materialisation.
+            const uint rows = 64, inner = 32, cols = 16;
+            using var a = _cpu.CreateMatrix(rows, inner, (i, k) => (i + k) * 1e-3f);
+            using var b = _cpu.CreateMatrix(inner, cols, (k, j) => (k - j) * 1e-2f);
+            using var biasHolder = _cpu.CreateMatrix(2, cols, (r, j) => (r + 1) * 0.25f - 0.25f);
+            using var biasRow = biasHolder.GetRow(1); // strided wrapper, Contiguous == null
+
+            using var fused = a.MultiplyWithBias(b, biasRow);
+            using var unfused = a.Multiply(b);
+            unfused.AddToEachRow(biasRow);
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++)
+                    fused[i, j].Should().Be(unfused[i, j]);
+        }
+
+        // ===== Phase 3 (T8): span broadcast ops vs semantics =====
+
+        void BroadcastAgainstIndexer(string op, uint rows, uint cols, bool operandViaWrapper)
+        {
+            using var a = _cpu.CreateMatrix(rows, cols, (i, j) => (float)(((i * 7 + j * 13) % 17) - 8) * 0.5f);
+            var perRow = op is "AddToEachColumn" or "MultiplyEachColumnWith" or "SubtractRowVector";
+            var operandSize = perRow ? rows : cols;
+            using var operandHolder = _cpu.CreateMatrix(2, operandSize, (r, x) => (float)(((x * 3 + r) % 11) - 5) * 0.25f);
+            using var operandVector = _cpu.CreateVector(operandSize, x => (float)(((x * 3 + 1) % 11) - 5) * 0.25f);
+            var operand = operandViaWrapper ? operandHolder.GetRow(1) : operandVector.Segment;
+
+            // expected values computed from the pre-op copy
+            var before = new float[rows, cols];
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++)
+                    before[i, j] = a[i, j];
+            var o = new float[operandSize];
+            for (var x = 0u; x < operandSize; x++)
+                o[x] = operand[x];
+
+            switch (op) {
+                case "AddToEachRow": a.AddToEachRow(operand); break;
+                case "AddToEachColumn": a.AddToEachColumn(operand); break;
+                case "MultiplyEachRowWith": a.MultiplyEachRowWith(operand); break;
+                case "MultiplyEachColumnWith": a.MultiplyEachColumnWith(operand); break;
+                case "SubtractRowVector": a.SubtractRowVector(operand); break;
+            }
+
+            for (var i = 0u; i < rows; i++)
+                for (var j = 0u; j < cols; j++) {
+                    float expected = op switch {
+                        "AddToEachRow" => before[i, j] + o[j],
+                        "AddToEachColumn" => before[i, j] + o[i],
+                        "MultiplyEachRowWith" => before[i, j] * o[j],
+                        "MultiplyEachColumnWith" => before[i, j] * o[i],
+                        "SubtractRowVector" => before[i, j] - o[i],
+                        _ => throw new InvalidOperationException(),
+                    };
+                    a[i, j].Should().Be(expected, $"{op}[{i},{j}] of {rows}x{cols} (wrapper={operandViaWrapper})");
+                }
+        }
+
+        [Theory]
+        [InlineData("AddToEachRow", 3, 4, false)]
+        [InlineData("AddToEachRow", 8, 8, false)]
+        [InlineData("AddToEachRow", 131, 127, false)]  // parallel path
+        [InlineData("AddToEachRow", 131, 127, true)]   // strided operand wrapper
+        [InlineData("AddToEachColumn", 3, 4, false)]
+        [InlineData("AddToEachColumn", 127, 131, false)]
+        [InlineData("AddToEachColumn", 127, 131, true)]
+        [InlineData("MultiplyEachRowWith", 5, 9, false)]
+        [InlineData("MultiplyEachRowWith", 131, 127, false)]
+        [InlineData("MultiplyEachColumnWith", 5, 9, false)]
+        [InlineData("MultiplyEachColumnWith", 131, 127, true)]
+        [InlineData("SubtractRowVector", 7, 2, false)]
+        [InlineData("SubtractRowVector", 131, 127, false)]
+        [InlineData("SubtractRowVector", 131, 127, true)]
+        public void BroadcastOpsMatchSemantics(string op, uint rows, uint cols, bool operandViaWrapper) => BroadcastAgainstIndexer(op, rows, cols, operandViaWrapper);
+
+        // ===== Cross-cutting: allocation regression for the multiply paths =====
+
+        [Fact]
+        public void MultiplyAllocationIsBounded()
+        {
+            using var a = _cpu.CreateMatrix(256, 256, (i, k) => (i + k + 1) * 1e-3f);
+            using var b = _cpu.CreateMatrix(256, 256, (k, j) => (k + j + 1) * 1e-3f);
+
+            // warm the pool
+            for (var i = 0; i < 20; i++)
+                a.Multiply(b).Dispose();
+
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 100; i++)
+                a.Multiply(b).Dispose();
+            var growth = GC.GetAllocatedBytesForCurrentThread() - before;
+
+            // 100 same-size results should come from the pool; linear growth would be ~25.6 MB
+            growth.Should().BeLessThan(4 * 256 * 256 * sizeof(float), "repeated same-size Multiply calls should reuse pooled buffers");
         }
 
         [Fact]
@@ -696,6 +1208,55 @@ namespace BrightData.UnitTests
             AssertSameAndThenDispose(8, cpu, gpu, mkl);
             AssertSameAndThenDispose(8, cpu2, gpu2, mkl2);
         }
+
+        // ===== Phase 4 (T9): SoftmaxDerivativePerRow without the transpose =====
+
+        /// <summary>
+        /// The T9 rewrite reads rows directly instead of via a materialised Transpose(). Verify
+        /// element-for-element equality against the explicit old formulation (transpose +
+        /// GetColumnVector(i)), across shapes incl. row/col tails and a wider matrix.
+        /// </summary>
+        void SoftmaxDerivativePerRowAgainstTransposeReference(uint rows, uint cols)
+        {
+            using var a = _cpu.CreateMatrix(rows, cols, (i, j) => (float)(((i * 29 + j * 13) % 19) - 9) * 0.125f);
+            var softmaxRows = a.SoftmaxPerRow();
+            try {
+                // new path
+                var derived = a.SoftmaxDerivativePerRow(softmaxRows);
+
+                // old path reference: transpose then per-row column-vector multiply
+                using var transposed = a.Transpose();
+                var derivatives = _cpu.MultiSoftmaxDerivative(softmaxRows);
+                try {
+                    derived.Length.Should().Be((int)rows);
+                    for (uint i = 0; i < rows; i++) {
+                        using var derivative = derivatives[i];
+                        using var row = transposed.GetColumnVector(i);
+                        using var sm = derivative.Multiply(row);
+                        var actual = derived[i].ToNewArray();
+                        var expected = sm.Segment.ToNewArray();
+                        actual.Length.Should().Be(expected.Length, $"row {i}");
+                        for (var k = 0; k < expected.Length; k++)
+                            actual[k].Should().BeApproximately(expected[k], 1e-5f, $"row {i} element {k} of {rows}x{cols}");
+                    }
+                }
+                finally {
+                    derivatives.DisposeAll();
+                }
+            }
+            finally {
+                softmaxRows.DisposeAll();
+            }
+        }
+
+        [Theory]
+        [InlineData(1, 1)]
+        [InlineData(3, 7)]
+        [InlineData(8, 8)]
+        [InlineData(33, 17)]
+        [InlineData(64, 64)]
+        [InlineData(9, 129)]
+        public void SoftmaxDerivativePerRowMatchesTransposeReference(uint rows, uint cols) => SoftmaxDerivativePerRowAgainstTransposeReference(rows, cols);
 
         [Fact]
         public void MatrixNewMatrixFromRows()

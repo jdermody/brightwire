@@ -7,6 +7,7 @@ using Xunit;
 
 namespace BrightData.UnitTests
 {
+    [Collection("Cuda")]
     public class CudaTests : CudaBase
     {
         [Fact]

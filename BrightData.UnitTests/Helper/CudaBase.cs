@@ -11,7 +11,7 @@ namespace BrightData.UnitTests.Helper
 
         public CudaBase()
         {
-            _cudaProvider = _context.CreateCudaProvider(Path.Combine(Environment.CurrentDirectory, "cuda", "brightwire.ptx"));
+            _cudaProvider = _context.CreateCudaProvider(Path.Combine(AppContext.BaseDirectory, "cuda", "brightwire.ptx"));
             _cuda = new CudaLinearAlgebraProvider(_context, _cudaProvider);
         }
 

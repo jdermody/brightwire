@@ -9,6 +9,7 @@ using AwesomeAssertions;
 
 namespace BrightData.UnitTests
 {
+    [Collection("Cuda")]
     public class VectorTests : CudaBase
     {
         static IVector<float> Apply(LinearAlgebraProvider<float> lap, IVector<float> a, IVector<float> b, Func<IVector<float>, IVector<float>, IVector<float>> func)

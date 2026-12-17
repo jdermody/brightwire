@@ -9,6 +9,7 @@ using BrightWire.ExecutionGraph.Helper;
 
 namespace BrightData.UnitTests
 {
+    [Collection("Cuda")]
     public class TensorTests : CudaBase
     {
         static ITensor3D<float> Apply(LinearAlgebraProvider<float> lap, ITensor3D<float> a, Func<ITensor3D<float>, ITensor3D<float>> func)

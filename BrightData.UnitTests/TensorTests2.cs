@@ -14,6 +14,7 @@ using Xunit.Abstractions;
 
 namespace BrightData.UnitTests
 {
+    [Collection("Cuda")]
     public class TensorTests2 : UnitTestBase
     {
         readonly LinearAlgebraProvider<float> _linearAlgebraProvider;
@@ -31,7 +32,7 @@ namespace BrightData.UnitTests
             _output                    = output;
             _linearAlgebraProvider     = new LinearAlgebraProvider<float>(_context);
             _mklLinearAlgebraProvider  = new MklLinearAlgebraProvider(_context);
-            _cudaProvider              = _context.CreateCudaProvider(Path.Combine(Environment.CurrentDirectory, "cuda", "brightwire.ptx"));
+            _cudaProvider              = _context.CreateCudaProvider(Path.Combine(AppContext.BaseDirectory, "cuda", "brightwire.ptx"));
             _cudaLinearAlgebraProvider = new CudaLinearAlgebraProvider(_context, _cudaProvider);
         }
 
