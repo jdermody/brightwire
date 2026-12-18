@@ -1,8 +1,8 @@
 ﻿using BrightData.LinearAlgebra;
 using MKLNET;
 using System.Diagnostics.CodeAnalysis;
-using System.Runtime.CompilerServices;
 using BrightData.Helper;
+using CommunityToolkit.HighPerformance.Buffers;
 
 // ReSharper disable BitwiseOperatorOnEnumWithoutFlags
 namespace BrightData.MKL
@@ -10,24 +10,18 @@ namespace BrightData.MKL
     static class Helper
     {
         /// <summary>
-        /// Returns an array from a tensor segment
+        /// Validates that the shared dimension of two matrices agree for a multiplication operation,
+        /// throwing <see cref="ArgumentException"/> when they do not. This mirrors the validation performed
+        /// by the base MutableMatrix implementations so that provider overrides reject mismatched operands
+        /// in exactly the same way instead of passing bad sizes through to BLAS.
         /// </summary>
-        /// <param name="segment"></param>
-        /// <returns></returns>
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static float[] GetLocalOrNewArray(this INumericSegment<float> segment)
+        /// <param name="operation">Name of the calling operation, used as the exception parameter name</param>
+        /// <param name="leftSize">The dimension that must agree on the left-hand matrix</param>
+        /// <param name="rightSize">The dimension that must agree on the right-hand matrix</param>
+        public static void ValidateMultiplySizes(string operation, uint leftSize, uint rightSize)
         {
-            var (array, offset, stride) = segment.GetUnderlyingArray();
-            if (array is not null && stride == 1) {
-                if (offset == 0)
-                    return array;
-
-                var ret = new float[segment.Size];
-                Array.Copy(array, offset, ret, 0, segment.Size);
-                return ret;
-            }
-
-            return segment.ToNewArray();
+            if (leftSize != rightSize)
+                throw new ArgumentException("Matrix sizes do not agree", operation);
         }
     }
 
@@ -113,11 +107,22 @@ namespace BrightData.MKL
         static RT Traverse<RT>(INumericSegment<float> x, TraverseCallback<RT> callback)
         {
             var (xa, xo, xs) = x.GetUnderlyingArray();
-            if (xa is null)
-                throw new Exception("Expected segments with underlying arrays");
+            if (xa is not null) {
+                fixed(float* p1 = xa) {
+                    return callback((int)x.Size, p1 + xo, (int)xs);
+                }
+            }
 
-            fixed(float* p1 = xa) {
-                return callback((int)x.Size, p1 + xo, (int)xs);
+            // Fallback: the segment exposes no underlying array (for example a device-backed or
+            // span-backed segment). Materialise a pooled contiguous buffer, run the operation against
+            // it and copy the result back so in-place operations (e.g. MultiplyInPlace) remain correct.
+            var size = (int)x.Size;
+            using var buffer = MemoryOwner<float>.Allocate(size);
+            x.CopyTo(buffer.Span);
+            fixed(float* p1 = buffer.Span) {
+                var result = callback(size, p1, 1);
+                x.CopyFrom(buffer.Span);
+                return result;
             }
         }
 
@@ -137,12 +142,27 @@ namespace BrightData.MKL
         {
             var (xa, xo, xs) = x.GetUnderlyingArray();
             var (ya, yo, ys) = y.GetUnderlyingArray();
-            if (xa is null || ya is null)
-                throw new Exception("Expected segments with underlying arrays");
+            if (xa is not null && ya is not null) {
+                fixed(float* p1 = xa)
+                fixed (float* p2 = ya) {
+                    return callback((int)x.Size, p1 + xo, (int)xs, p2 + yo, (int)ys);
+                }
+            }
 
-            fixed(float* p1 = xa)
-            fixed (float* p2 = ya) {
-                return callback((int)x.Size, p1 + xo, (int)xs, p2 + yo, (int)ys);
+            // Fallback: materialise pooled contiguous buffers for any segment without an underlying
+            // array, run the operation and copy the results back (supports in-place operations on x).
+            var xSize = (int)x.Size;
+            var ySize = (int)y.Size;
+            using var xBuffer = MemoryOwner<float>.Allocate(xSize);
+            using var yBuffer = MemoryOwner<float>.Allocate(ySize);
+            x.CopyTo(xBuffer.Span);
+            y.CopyTo(yBuffer.Span);
+            fixed(float* p1 = xBuffer.Span)
+            fixed (float* p2 = yBuffer.Span) {
+                var result = callback(xSize, p1, 1, p2, 1);
+                x.CopyFrom(xBuffer.Span);
+                y.CopyFrom(yBuffer.Span);
+                return result;
             }
         }
         delegate void DoubleZipCallback(int size, float* x, float* y, float* r);

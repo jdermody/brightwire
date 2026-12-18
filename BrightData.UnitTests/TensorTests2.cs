@@ -198,12 +198,23 @@ namespace BrightData.UnitTests
             const int rowCount = 2, columnCount = 2;
             using var matrix = _linearAlgebraProvider.CreateMatrix(rowCount, columnCount, false);
             matrix.MapIndexedInPlace((i, j, v) => (i+1) * (j+1));
+            var expected = matrix.Segment.ToNewArray();
 
             var cudaMatrix = _cudaLinearAlgebraProvider.CreateMatrix(rowCount, columnCount, matrix.Segment);
             var (u, s, vt) = cudaMatrix.Svd();
+            u.Dispose();
+            s.Dispose();
+            vt.Dispose();
 
             var mklMatrix = _mklLinearAlgebraProvider.CreateMatrix(rowCount, columnCount, matrix.Segment);
             var (u2, s2, vt2) = mklMatrix.Svd();
+            u2.Dispose();
+            s2.Dispose();
+            vt2.Dispose();
+
+            // MKL's gesvd overwrites its input matrix during bidiagonalisation, so the source
+            // matrix must be left exactly as it was.
+            matrix.Segment.ToNewArray().Should().BeEquivalentTo(expected);
         }
 
         [Fact]

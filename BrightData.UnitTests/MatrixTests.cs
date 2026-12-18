@@ -1655,6 +1655,44 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
+        public void MatrixSvdTall()
+        {
+            // Regression test: the base Svd crashed on tall matrices (rows < columns) because it
+            // used the rank-deficient A^T A Gram matrix. It now uses the full-rank A A^T instead.
+            using var a = _cpu.CreateMatrix(2, 4, false);
+            a[0, 0] = 1f; a[0, 1] = 2f; a[0, 2] = 3f; a[0, 3] = 4f;
+            a[1, 0] = 4f; a[1, 1] = 3f; a[1, 2] = 2f; a[1, 3] = 1f;
+
+            var (u, s, vt) = a.Svd();
+
+            try {
+                // Economy shapes for a 2x4 matrix: U 2x2, S 2, VT 2x4
+                u.RowCount.Should().Be(2u);
+                u.ColumnCount.Should().Be(2u);
+                s.Size.Should().Be(2u);
+                vt.RowCount.Should().Be(2u);
+                vt.ColumnCount.Should().Be(4u);
+
+                // Singular values are positive and in descending order
+                for (uint i = 0; i < s.Size; i++) {
+                    s[i].Should().BeGreaterThan(0f);
+                    if (i > 0)
+                        s[i - 1].Should().BeGreaterThanOrEqualTo(s[i]);
+                }
+
+                // Reconstruct original matrix: A = U * S * VT
+                using var sDiag = _cpu.CreateDiagonalMatrix([..s.Segment.Values]);
+                using var reconstructed = u.Multiply(sDiag).Multiply(vt);
+                Math<float>.AreApproximatelyEqual(a, reconstructed, 8).Should().BeTrue();
+            }
+            finally {
+                u.Dispose();
+                s.Dispose();
+                vt.Dispose();
+            }
+        }
+
+        [Fact]
         public void MatrixSvdIdentity()
         {
             // Test SVD with identity matrix (should have singular values of 1)

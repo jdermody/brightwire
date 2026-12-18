@@ -332,23 +332,33 @@ namespace BrightData.LinearAlgebra
         /// <inheritdoc />
         public virtual (IMatrix<T> U, IVector<T> S, IMatrix<T> VT) Svd()
         {
-            // For a matrix A, compute SVD: A = U * S * V^T
-            // Using Jacobi eigenvalue decomposition on A^T * A to find V and singular values
-            // Then U is computed from A * V * S^-1
+            // For a matrix A, compute SVD: A = U * S * V^T using Jacobi eigenvalue decomposition on
+            // the better-conditioned Gram matrix (A^T A for wide/square, A A^T for tall), which yields
+            // the singular values and one set of singular vectors; the other is derived from A.
             
             if (RowCount == 0 || ColumnCount == 0)
                 throw new InvalidOperationException("Cannot compute SVD of empty matrix");
 
             uint eigenSize = Math.Min(RowCount, ColumnCount);
+            bool tall = RowCount < ColumnCount;
             
-            // Compute A^T * A for eigenvectors using the vectorised (and parallel) GEMM path.
-            // TransposeThisAndMultiply(this) produces exactly AtA[i,j] = sum_k this[k,i] * this[k,j]
-            // in the same column-major layout as the previous manual triple loop.
-            var AtA = TransposeThisAndMultiply(this);
+            // Compute the better-conditioned Gram matrix, which is eigenSize x eigenSize in both cases,
+            // using the vectorised (and parallel) GEMM path:
+            //   - wide/square (rows >= columns): G = A^T A (columns x columns); eigenvectors give V
+            //   - tall (rows < columns):         G = A A^T (rows x rows);    eigenvectors give U
+            // A^T A is rank-deficient for a tall matrix (rank <= rows < columns), which the Jacobi
+            // eigensolver does not handle reliably, so tall matrices use the full-rank A A^T instead.
+            IMatrix<T> gram;
+            if (tall) {
+                using var aT = Transpose();
+                gram = Multiply(aT);
+            } else {
+                gram = TransposeThisAndMultiply(this);
+            }
             
             try {
-                // Compute eigenvalues and eigenvectors of the symmetric matrix A^T * A
-                var (eigenValues, eigenVectors) = ComputeEigenDecomposition(AtA);
+                // Compute eigenvalues and eigenvectors of the symmetric Gram matrix
+                var (eigenValues, eigenVectors) = ComputeEigenDecomposition(gram);
                 
                 try {
                     // Singular values are square roots of eigenvalues
@@ -379,12 +389,38 @@ namespace BrightData.LinearAlgebra
                         }
                     }
 
-                    // V is the matrix of eigenvectors (from A^T * A)
-                    IMatrix<T> vMatrix = sortedEigenVectors;
                     IVector<T> singularValuesVec = sortedSingularValues;
-                    
-                    // Compute U from A * V * S^-1
+
+                    if (tall) {
+                        // For a tall matrix the Gram matrix was A A^T, so sortedEigenVectors is U
+                        // (rows x eigenSize); recover V = A^T U S^-1 (columns x eigenSize) instead.
+                        using var aTU = Transpose();
+                        var avt = aTU.Multiply(sortedEigenVectors);
+                        try {
+                            using var vTall = Lap.CreateMatrix(ColumnCount, eigenSize, false);
+                            for (uint i = 0; i < eigenSize; i++) {
+                                var sVal = singularValuesVec[i];
+                                if (Math<T>.IsZero(sVal)) {
+                                    // Handle zero singular value
+                                    vTall.GetColumn(i).Clear();
+                                } else {
+                                    using var col = avt.GetColumn(i);
+                                    col.ApplySpan(true, x => x.MultiplyInPlace(T.One / sVal));
+                                    col.CopyTo(vTall.GetColumn(i));
+                                }
+                            }
+                            // U is the eigenvector matrix itself; VT = V^T
+                            return (sortedEigenVectors, singularValuesVec, vTall.Transpose());
+                        }
+                        finally {
+                            avt.Dispose();
+                        }
+                    }
+
+                    // Wide/square: the Gram matrix was A^T A, so sortedEigenVectors is V
+                    // (columns x eigenSize); compute U = A V S^-1.
                     // First compute AV = A * V, then divide each column by corresponding singular value
+                    IMatrix<T> vMatrix = sortedEigenVectors;
                     using var tempV = vMatrix;
                     IMatrix<T> av = Multiply(tempV);
                     
@@ -413,7 +449,7 @@ namespace BrightData.LinearAlgebra
                 }
             }
             finally {
-                AtA.Dispose();
+                gram.Dispose();
             }
         }
 
@@ -472,7 +508,13 @@ namespace BrightData.LinearAlgebra
                     var apq = a[p, q];
                     
                     var phi = (aqq - app) / ((T.One + T.One) * apq);
-                    var tau = Math<T>.Sign(phi) / (Math<T>.Abs(phi) + Math<T>.Sqrt(T.One + phi * phi));
+                    // When app == aqq, phi == 0. Math.Sign(0) == 0 would give tau == 0 and hence a
+                    // degenerate identity rotation (c == 1, s == 0) that never annihilates the
+                    // off-diagonal element - Jacobi would then spin without converging and return the
+                    // un-rotated diagonal as eigenvalues. Resolve the sign to +1 so the correct
+                    // 45-degree rotation (tau == 1) is applied instead.
+                    var sign = phi < T.Zero ? -T.One : T.One;
+                    var tau = sign / (Math<T>.Abs(phi) + Math<T>.Sqrt(T.One + phi * phi));
                     var c = T.One / Math<T>.Sqrt(T.One + tau * tau);
                     var s = tau * c;
                     

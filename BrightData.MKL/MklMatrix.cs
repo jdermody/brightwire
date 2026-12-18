@@ -39,6 +39,8 @@ namespace BrightData.MKL
         /// <inheritdoc />
         public override IMatrix<float> Multiply(IMatrix<float> other)
         {
+            Helper.ValidateMultiplySizes(nameof(Multiply), ColumnCount, other.RowCount);
+
             int rowsA = (int)RowCount, 
                 columnsARowsB = (int)ColumnCount, 
                 columnsB = (int)other.ColumnCount
@@ -67,6 +69,8 @@ namespace BrightData.MKL
         /// <inheritdoc />
         public override IMatrix<float> TransposeThisAndMultiply(IMatrix<float> other)
         {
+            Helper.ValidateMultiplySizes(nameof(TransposeThisAndMultiply), RowCount, other.RowCount);
+
             int rowsA = (int)RowCount, 
                 columnsA = (int)ColumnCount, 
                 columnsB = (int)other.ColumnCount, 
@@ -96,6 +100,8 @@ namespace BrightData.MKL
         /// <inheritdoc />
         public override IMatrix<float> TransposeAndMultiply(IMatrix<float> other)
         {
+            Helper.ValidateMultiplySizes(nameof(TransposeAndMultiply), ColumnCount, other.ColumnCount);
+
             int rowsA = (int)RowCount, 
                 columnsARowsB = (int)ColumnCount, 
                 rowsB = (int)other.RowCount
@@ -127,7 +133,9 @@ namespace BrightData.MKL
             var rows = (int)RowCount;
             var cols = (int)ColumnCount;
             var mn = Math.Min(rows, cols);
-            var buffer = Segment.GetLocalOrNewArray();
+            // gesvd overwrites its input matrix during bidiagonalisation, so always hand it a private
+            // copy - reusing the segment's live array would corrupt the source matrix.
+            var buffer = Segment.ToNewArray();
 
             var s = Lap.CreateSegment((uint)mn, false);
             var u = Lap.CreateSegment((uint)(rows * rows), false);
