@@ -2,7 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
+using BrightData.DataTable.Rows;
 using BrightData.Parquet;
 using BrightData.Types;
 using BrightData.UnitTests.Helper;
@@ -32,9 +34,10 @@ namespace BrightData.UnitTests
             builder.CreateColumn(BrightDataType.Int, "int");
             builder.CreateColumn(BrightDataType.Long, "long");
             builder.CreateColumn(BrightDataType.String, "string");
+            builder.CreateColumn(BrightDataType.BinaryData, "binary");
 
             var now = DateTime.UtcNow;
-            builder.AddRow(true, (sbyte)100, now, 1.0 / 3, 0.5f, int.MaxValue, long.MaxValue, "test");
+            builder.AddRow(true, (sbyte)100, now, 1.0 / 3, 0.5f, int.MaxValue, long.MaxValue, "test", new BinaryData(new byte[] { 9, 8, 7 }));
             var dataTable = await builder.BuildInMemory();
             dataTable.MetaData.Set("Testing", "Just a test");
 
@@ -48,6 +51,9 @@ namespace BrightData.UnitTests
 
             for (var i = 0; i < dataTable.ColumnCount; i++)
                 dataTable2.ColumnTypes[i].Should().Be(dataTable.ColumnTypes[i]);
+
+            var binaryColumn = await dataTable2.GetColumn<BinaryData>(8).ToArray();
+            binaryColumn[0].Should().Be(new BinaryData(new byte[] { 9, 8, 7 }));
         }
 
         [Fact]
@@ -148,53 +154,56 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // ParquetDataTableAdaptor — All non-nullable column types
+        // LoadParquetDataTableFromStream — All non-nullable column types
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Bool() => await AdaptParquet_Type<bool>(new[] { true, false, true });
+        public async Task LoadParquet_NonNullable_Bool() => await LoadAndVerifyTypeAsync<bool>(new[] { true, false, true });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_SByte() => await AdaptParquet_Type<sbyte>(new sbyte[] { 1, 2, 3 });
+        public async Task LoadParquet_NonNullable_SByte() => await LoadAndVerifyTypeAsync<sbyte>(new sbyte[] { 1, 2, 3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Short() => await AdaptParquet_Type<short>(new short[] { 10, 20, 30 });
+        public async Task LoadParquet_NonNullable_Short() => await LoadAndVerifyTypeAsync<short>(new short[] { 10, 20, 30 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Int() => await AdaptParquet_Type<int>(new[] { 100, 200, 300 });
+        public async Task LoadParquet_NonNullable_Int() => await LoadAndVerifyTypeAsync<int>(new[] { 100, 200, 300 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Long() => await AdaptParquet_Type<long>(new long[] { 1L, 2L, 3L });
+        public async Task LoadParquet_NonNullable_Long() => await LoadAndVerifyTypeAsync<long>(new long[] { 1L, 2L, 3L });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Byte() => await AdaptParquet_Type<byte>(new byte[] { 1, 2, 3 });
+        public async Task LoadParquet_NonNullable_Byte() => await LoadAndVerifyTypeAsync<byte>(new byte[] { 1, 2, 3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_UShort() => await AdaptParquet_Type<ushort>(new ushort[] { 1, 2, 3 });
+        public async Task LoadParquet_NonNullable_UShort() => await LoadAndVerifyTypeAsync<ushort>(new ushort[] { 1, 2, 3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_UInt() => await AdaptParquet_Type<uint>(new uint[] { 1, 2, 3 });
+        public async Task LoadParquet_NonNullable_UInt() => await LoadAndVerifyTypeAsync<uint>(new uint[] { 1, 2, 3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_ULong() => await AdaptParquet_Type<ulong>(new ulong[] { 1, 2, 3 });
+        public async Task LoadParquet_NonNullable_ULong() => await LoadAndVerifyTypeAsync<ulong>(new ulong[] { 1, 2, 3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Float() => await AdaptParquet_Type<float>(new float[] { 1.1f, 2.2f, 3.3f });
+        public async Task LoadParquet_NonNullable_Float() => await LoadAndVerifyTypeAsync<float>(new float[] { 1.1f, 2.2f, 3.3f });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_Double() => await AdaptParquet_Type<double>(new double[] { 1.1, 2.2, 3.3 });
+        public async Task LoadParquet_NonNullable_Double() => await LoadAndVerifyTypeAsync<double>(new double[] { 1.1, 2.2, 3.3 });
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_DateTime()
+        public async Task LoadParquet_NonNullable_DateTime()
         {
             var dates = new[] { new DateTime(2020, 1, 1), new DateTime(2021, 6, 15), new DateTime(2022, 12, 31) };
-            await AdaptParquet_Type<DateTime>(dates);
+            await LoadAndVerifyTypeAsync<DateTime>(dates);
         }
 
         [Fact]
-        public async Task AdaptParquet_NonNullable_String() => await AdaptParquet_Type<string>(new[] { "a", "b", "c" });
+        public async Task LoadParquet_NonNullable_String() => await LoadAndVerifyTypeAsync<string>(new[] { "a", "b", "c" });
 
-        async Task AdaptParquet_Type<T>(T[] values) where T : notnull
+        [Fact]
+        public async Task LoadParquet_NonNullable_Decimal() => await LoadAndVerifyTypeAsync(new[] { 1.5m, 2.25m, 3m });
+
+        async Task LoadAndVerifyTypeAsync<T>(T[] values) where T : notnull
         {
             var fieldName = typeof(T).Name;
             var field = new DataField(fieldName, typeof(T), false, false);
@@ -218,70 +227,317 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // ParquetDataTableAdaptor — Nullable columns
+        // LoadParquetDataTableFromStream — Nullable columns
         // ═══════════════════════════════════════════════════════════
 
-        // Fix #3: Write nullable columns as non-nullable (no definition levels)
+        // Regression: nullable columns previously threw
+        // "Definition levels buffer is required" because reads always used the
+        // non-nullable overload with null definition levels. Nulls are now coerced
+        // to the default for the column type on load.
         [Fact]
-        public async Task AdaptParquet_NullableString()
+        public async Task LoadParquet_NullableInt_WithNulls()
         {
-            var field = new DataField("name", typeof(string), false, false);
+            var field = new DataField("value", typeof(int), true, false);
             var schema = new ParquetSchema(field);
 
             using var stream = new MemoryStream();
             {
                 await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
                 using var groupWriter = parquetWriter.CreateRowGroup();
-                await groupWriter.WriteAsync(schema.DataFields[0], new[] { "hello", "world", "test" });
+                await groupWriter.WriteAsync<int>(schema.DataFields[0], (ReadOnlyMemory<int?>)new int?[] { 1, null, 3 });
             }
             stream.Seek(0, SeekOrigin.Begin);
 
             using var table = await _context.LoadParquetDataTableFromStream(stream);
             table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<int>(0).ToArray();
+            col.Should().Equal(1, 0, 3);
         }
 
         [Fact]
-        public async Task AdaptParquet_NullableInt()
+        public async Task LoadParquet_NullableInt_NoNulls()
         {
-            var field = new DataField("value", typeof(int), false, false);
+            // A column *declared* nullable requires definition-level aware reads even
+            // when it happens to contain no nulls
+            var field = new DataField("value", typeof(int), true, false);
             var schema = new ParquetSchema(field);
 
             using var stream = new MemoryStream();
             {
                 await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
                 using var groupWriter = parquetWriter.CreateRowGroup();
-                await groupWriter.WriteAsync<int>(schema.DataFields[0], new[] { 1, 0, 3 });
+                await groupWriter.WriteAsync<int>(schema.DataFields[0], (ReadOnlyMemory<int?>)new int?[] { 1, 2, 3 });
             }
             stream.Seek(0, SeekOrigin.Begin);
 
             using var table = await _context.LoadParquetDataTableFromStream(stream);
             table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<int>(0).ToArray();
+            col.Should().Equal(1, 2, 3);
         }
 
         [Fact]
-        public async Task AdaptParquet_NullableBoolean()
+        public async Task LoadParquet_NullableInt_MultipleRowGroups()
         {
-            var field = new DataField("flag", typeof(bool), false, false);
+            var field = new DataField("value", typeof(int), true, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+
+                using var group1 = parquetWriter.CreateRowGroup();
+                await group1.WriteAsync<int>(schema.DataFields[0], (ReadOnlyMemory<int?>)new int?[] { 1, null });
+
+                using var group2 = parquetWriter.CreateRowGroup();
+                await group2.WriteAsync<int>(schema.DataFields[0], (ReadOnlyMemory<int?>)new int?[] { null, 4 });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(4);
+            var col = await table.GetColumn<int>(0).ToArray();
+            col.Should().Equal(1, 0, 0, 4);
+        }
+
+        [Fact]
+        public async Task LoadParquet_NullableString_WithNulls()
+        {
+            var field = new DataField("name", typeof(string), true, false);
             var schema = new ParquetSchema(field);
 
             using var stream = new MemoryStream();
             {
                 await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
                 using var groupWriter = parquetWriter.CreateRowGroup();
-                await groupWriter.WriteAsync<bool>(schema.DataFields[0], new[] { true, false, true });
+#pragma warning disable CS8619 // Parquet.Net writes null entries for nullable string columns despite the annotation
+                await groupWriter.WriteAsync(schema.DataFields[0], new string?[] { "hello", null, "world" });
+#pragma warning restore CS8619
             }
             stream.Seek(0, SeekOrigin.Begin);
 
             using var table = await _context.LoadParquetDataTableFromStream(stream);
             table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<string>(0).ToArray();
+            col.Should().Equal("hello", string.Empty, "world");
+        }
+
+        [Fact]
+        public async Task LoadParquet_NullableBoolean_WithNulls()
+        {
+            var field = new DataField("flag", typeof(bool), true, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+                await groupWriter.WriteAsync<bool>(schema.DataFields[0], (ReadOnlyMemory<bool?>)new bool?[] { true, null, false });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<bool>(0).ToArray();
+            col.Should().Equal(true, false, false);
+        }
+
+        [Fact]
+        public async Task LoadParquet_NullableDecimal_WithNulls()
+        {
+            var field = new DataField("amount", typeof(decimal), true, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+                await groupWriter.WriteAsync<decimal>(schema.DataFields[0], (ReadOnlyMemory<decimal?>)new decimal?[] { 1.5m, null, 3m });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<decimal>(0).ToArray();
+            col.Should().Equal(1.5m, 0m, 3m);
+        }
+
+        // Binary (BYTE_ARRAY) columns map to BrightData BinaryData columns - values round trip
+        // through Parquet.Net's byte-array read overload
+        [Fact]
+        public async Task LoadParquet_BinaryColumn_Loads()
+        {
+            var field = new DataField("blob", typeof(byte[]), false, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+                await groupWriter.WriteAsync(schema.DataFields[0], new[] { new byte[] { 1, 2 }, new byte[] { 3 } });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(2);
+            table.ColumnTypes[0].Should().Be(BrightDataType.BinaryData);
+            var col = await table.GetColumn<BinaryData>(0).ToArray();
+            col[0].Should().Be(new BinaryData(new byte[] { 1, 2 }));
+            col[1].Should().Be(new BinaryData(new byte[] { 3 }));
+        }
+
+        // Nullable binary columns: nulls are coerced to the empty blob, consistent with the
+        // coercion applied to nullable strings
+        [Fact]
+        public async Task LoadParquet_NullableBinaryColumn_WithNulls()
+        {
+            var field = new DataField("blob", typeof(byte[]), true, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+#pragma warning disable CS8619 // Parquet.Net writes null entries for nullable binary columns
+                await groupWriter.WriteAsync(schema.DataFields[0], new byte[]?[] { new byte[] { 1 }, null, new byte[] { 3 } });
+#pragma warning restore CS8619
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<BinaryData>(0).ToArray();
+            col[0].Data.ToArray().Should().Equal(new byte[] { 1 });
+            col[1].Should().Be(BinaryData.Empty);
+            col[2].Data.ToArray().Should().Equal(new byte[] { 3 });
+        }
+
+        [Fact]
+        public async Task LoadParquet_BinaryColumn_MultipleRowGroups()
+        {
+            var field = new DataField("blob", typeof(byte[]), false, false);
+            var schema = new ParquetSchema(field);
+
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+
+                using var group1 = parquetWriter.CreateRowGroup();
+                await group1.WriteAsync(schema.DataFields[0], new[] { new byte[] { 1 } });
+
+                using var group2 = parquetWriter.CreateRowGroup();
+                await group2.WriteAsync(schema.DataFields[0], new[] { new byte[] { 2, 2 }, new byte[] { 3 } });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(3);
+            var col = await table.GetColumn<BinaryData>(0).ToArray();
+            col[0].Data.ToArray().Should().Equal(new byte[] { 1 });
+            col[1].Data.ToArray().Should().Equal(new byte[] { 2, 2 });
+            col[2].Data.ToArray().Should().Equal(new byte[] { 3 });
         }
 
         // ═══════════════════════════════════════════════════════════
-        // ParquetDataTableAdaptor — Properties
+        // WriteAsParquet — validation and round trips
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_MetaData()
+        public async Task WriteAndReadParquet_Decimal()
+        {
+            var builder = _context.CreateTableBuilder();
+            builder.CreateColumn(BrightDataType.Decimal, "amount");
+            builder.AddRow(1.5m);
+            builder.AddRow(2.25m);
+            builder.AddRow(3m);
+            var dataTable = await builder.BuildInMemory();
+
+            using var memoryStream = new MemoryStream();
+            await dataTable.WriteAsParquet(memoryStream);
+
+            var dataTable2 = await _context.CreateTableFromParquet(memoryStream, null);
+            dataTable2.RowCount.Should().Be(3);
+            dataTable2.ColumnTypes[0].Should().Be(BrightDataType.Decimal);
+            var col = await dataTable2.GetColumn<decimal>(0).ToArray();
+            col.Should().Equal(1.5m, 2.25m, 3m);
+        }
+
+        [Fact]
+        public async Task WriteAsParquet_UnsupportedColumnType_Throws()
+        {
+            var builder = _context.CreateTableBuilder();
+            builder.CreateColumn(BrightDataType.IndexList, "targets");
+            builder.AddRow(IndexList.Create(1, 2, 3));
+            var dataTable = await builder.BuildInMemory();
+
+            using var memoryStream = new MemoryStream();
+            var act = () => dataTable.WriteAsParquet(memoryStream);
+            var assertions = await act.Should().ThrowAsync<NotSupportedException>();
+            assertions.Which.Message.Should().Contain("IndexList");
+            // validation happens before the writer is created - nothing is written
+            memoryStream.Length.Should().Be(0);
+        }
+
+        [Fact]
+        public async Task WriteAsParquet_NoColumns_Throws()
+        {
+            using var dataTable = new EmptyDataTable();
+            using var memoryStream = new MemoryStream();
+            var act = () => dataTable.WriteAsParquet(memoryStream);
+            await act.Should().ThrowAsync<InvalidOperationException>();
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // Stream lifecycle
+        // ═══════════════════════════════════════════════════════════
+
+        [Fact]
+        public async Task LoadParquet_InputStreamRemainsOpen()
+        {
+            var schema = new ParquetSchema(new DataField<int>("id"));
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+                await groupWriter.WriteAsync<int>(schema.DataFields[0], new[] { 1, 2, 3 });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var table = await _context.LoadParquetDataTableFromStream(stream);
+            table.RowCount.Should().Be(3);
+
+            // The reader must be disposed without closing the caller's stream
+            stream.CanRead.Should().BeTrue();
+            stream.Position = 0;
+            var header = new byte[4];
+            await stream.ReadExactlyAsync(header);
+            System.Text.Encoding.ASCII.GetString(header).Should().Be("PAR1");
+        }
+
+        [Fact]
+        public async Task LoadParquet_OutputStreamNeedNotBeSeekable()
+        {
+            var schema = new ParquetSchema(new DataField<int>("id"));
+            using var stream = new MemoryStream();
+            {
+                await using var parquetWriter = await ParquetWriter.CreateAsync(schema, stream);
+                using var groupWriter = parquetWriter.CreateRowGroup();
+                await groupWriter.WriteAsync<int>(schema.DataFields[0], new[] { 1, 2 });
+            }
+            stream.Seek(0, SeekOrigin.Begin);
+
+            using var output = new NonSeekableWriteStream();
+            using var table = await _context.LoadParquetDataTableFromStream(stream, output);
+            table.RowCount.Should().Be(2);
+            output.Written.Should().NotBeEmpty();
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // LoadParquetDataTableFromStream — Properties
+        // ═══════════════════════════════════════════════════════════
+
+        [Fact]
+        public async Task LoadParquet_MetaData()
         {
             using var stream = new MemoryStream();
             {
@@ -299,7 +555,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_RowCount()
+        public async Task LoadParquet_RowCount()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -315,7 +571,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_ColumnCount()
+        public async Task LoadParquet_ColumnCount()
         {
             var schema = new ParquetSchema(
                 new DataField<int>("a"),
@@ -336,7 +592,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_ColumnTypes()
+        public async Task LoadParquet_ColumnTypes()
         {
             var schema = new ParquetSchema(new DataField<int>("a"), new DataField<string>("b"));
             using var stream = new MemoryStream();
@@ -356,7 +612,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Dimensions()
+        public async Task LoadParquet_Dimensions()
         {
             var schema = new ParquetSchema(new DataField<int>("a"));
             using var stream = new MemoryStream();
@@ -372,7 +628,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Orientation()
+        public async Task LoadParquet_Orientation()
         {
             var schema = new ParquetSchema(new DataField<int>("a"));
             using var stream = new MemoryStream();
@@ -388,11 +644,11 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // ParquetDataTableAdaptor — GetColumn / Get
+        // LoadParquetDataTableFromStream — GetColumn / Get
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_GetColumn_Typed()
+        public async Task LoadParquet_GetColumn_Typed()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -410,7 +666,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_GetColumn_AsObject()
+        public async Task LoadParquet_GetColumn_AsObject()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -428,7 +684,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_GetColumn_AsString()
+        public async Task LoadParquet_GetColumn_AsString()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -446,7 +702,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Get_SingleItem()
+        public async Task LoadParquet_Get_SingleItem()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -464,7 +720,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Get_MultipleIndices()
+        public async Task LoadParquet_Get_MultipleIndices()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -481,11 +737,11 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // ParquetDataTableAdaptor — EnumerateRows / Indexer
+        // LoadParquetDataTableFromStream — EnumerateRows / Indexer
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_EnumerateRows()
+        public async Task LoadParquet_EnumerateRows()
         {
             var schema = new ParquetSchema(new DataField<int>("id"), new DataField<string>("name"));
             using var stream = new MemoryStream();
@@ -508,7 +764,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Indexer()
+        public async Task LoadParquet_Indexer()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -525,7 +781,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_GetRows()
+        public async Task LoadParquet_GetRows()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -546,7 +802,7 @@ namespace BrightData.UnitTests
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task AdaptParquet_MultipleRowGroups()
+        public async Task LoadParquet_MultipleRowGroups()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -569,11 +825,11 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // BufferAdaptor — Size / BlockSizes / DataType / MetaData
+        // Loaded columns — Size / BlockSizes / DataType / MetaData
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task BufferAdaptor_Size()
+        public async Task LoadedColumn_Size()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -590,7 +846,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_BlockSizes()
+        public async Task LoadedColumn_BlockSizes()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -607,7 +863,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_DataType()
+        public async Task LoadedColumn_DataType()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -624,7 +880,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_MetaData()
+        public async Task LoadedColumn_MetaData()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -641,11 +897,11 @@ namespace BrightData.UnitTests
         }
 
         // ═══════════════════════════════════════════════════════════
-        // BufferAdaptor — GetBlock / GetTypedBlock / EnumerateAll
+        // Loaded columns — GetBlock / GetTypedBlock / EnumerateAll
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task BufferAdaptor_GetBlock()
+        public async Task LoadedColumn_GetBlock()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -663,7 +919,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_GetTypedBlock()
+        public async Task LoadedColumn_GetTypedBlock()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -681,7 +937,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_EnumerateAllTyped()
+        public async Task LoadedColumn_EnumerateAllTyped()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -699,7 +955,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public async Task BufferAdaptor_GetAsyncEnumerator()
+        public async Task LoadedColumn_GetAsyncEnumerator()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -723,7 +979,7 @@ namespace BrightData.UnitTests
         // ═══════════════════════════════════════════════════════════
 
         [Fact]
-        public async Task ParquetDataTableAdaptor_Dispose()
+        public async Task LoadParquet_Dispose()
         {
             var schema = new ParquetSchema(new DataField<int>("id"));
             using var stream = new MemoryStream();
@@ -772,8 +1028,65 @@ namespace BrightData.UnitTests
                 await writer.WriteAsync<double>(field, (double[])values);
             else if (type == typeof(DateTime))
                 await writer.WriteAsync<DateTime>(field, (DateTime[])values);
+            else if (type == typeof(decimal))
+                await writer.WriteAsync<decimal>(field, (decimal[])values);
             else
                 throw new NotSupportedException($"Unsupported type: {type}");
+        }
+
+        /// <summary>
+        /// Minimal column-less table, used to exercise WriteAsParquet's no-columns guard
+        /// </summary>
+        sealed class EmptyDataTable : IDataTable
+        {
+            public uint RowCount => 0;
+            public uint ColumnCount => 0;
+            public DataTableOrientation Orientation => DataTableOrientation.ColumnOriented;
+            public BrightDataType[] ColumnTypes => [];
+            public MetaData[] ColumnMetaData => [];
+            public MetaData MetaData { get; } = new();
+            public BrightDataContext Context => throw new NotSupportedException();
+            public IDataDimension[] Dimensions => [];
+            public void PersistMetaData() => throw new NotSupportedException();
+            public IReadOnlyBufferWithMetaData GetColumn(uint index) => throw new NotSupportedException();
+            public IReadOnlyBufferWithMetaData<T> GetColumn<T>(uint index) where T : notnull => throw new NotSupportedException();
+            public Task<T> Get<T>(uint columnIndex, uint rowIndex) where T : notnull => throw new NotSupportedException();
+            public Task<T[]> Get<T>(uint columnIndex, params uint[] rowIndices) where T : notnull => throw new NotSupportedException();
+            public Task<GenericTableRow[]> GetRows(params uint[] rowIndices) => throw new NotSupportedException();
+            public Task<GenericTableRow> this[uint index] => throw new NotSupportedException();
+            public IAsyncEnumerable<GenericTableRow> EnumerateRows() => throw new NotSupportedException();
+            public void Dispose() { }
+        }
+
+        /// <summary>
+        /// Write-only stream that rejects seeks, used to verify the loader does not
+        /// require a seekable output stream
+        /// </summary>
+        sealed class NonSeekableWriteStream : Stream
+        {
+            readonly MemoryStream _inner = new();
+            public byte[] Written => _inner.ToArray();
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override void Flush() => _inner.Flush();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Write(byte[] buffer, int offset, int count) => _inner.Write(buffer, offset, count);
+            public override void Write(ReadOnlySpan<byte> buffer) => _inner.Write(buffer);
+            public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+                => _inner.WriteAsync(buffer, offset, count, cancellationToken);
+            public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
+                => _inner.WriteAsync(buffer, cancellationToken);
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing)
+                    _inner.Dispose();
+                base.Dispose(disposing);
+            }
         }
     }
 }
