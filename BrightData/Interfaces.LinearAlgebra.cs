@@ -145,6 +145,11 @@ namespace BrightData
         /// <param name="sourceOffset">Index within this segment to copy from</param>
         /// <param name="stride">Increment after each copy</param>
         /// <param name="count">Number of elements to copy</param>
+        /// <remarks>
+        /// Implementations that read directly from the backing memory (e.g. array-backed segments) do not bounds-check
+        /// <paramref name="sourceOffset"/> + (<paramref name="count"/> - 1) * <paramref name="stride"/> against the
+        /// segment size - callers must ensure the requested range is valid.
+        /// </remarks>
         unsafe void CopyTo(T* destination, int sourceOffset, int stride, int count);
 
         /// <summary>
@@ -540,10 +545,14 @@ namespace BrightData
         TT Softmax();
 
         /// <summary>
-        /// Computes the softmax derivative of each value in this tensor
+        /// Computes the softmax derivative (Jacobian) of this tensor, assuming its values are softmax outputs:
+        /// element (x, y) of the Jacobian is xVal * (1 - xVal) when x == y, and -xVal * yVal otherwise.
+        /// The flattened Size x Size Jacobian (Size squared values) is returned as a read only segment so that
+        /// tensors with fixed dimensions (matrices, 3D and 4D tensors) are not constrained by their shape -
+        /// reinterpret it as a matrix with e.g. new ReadOnlyMatrix&lt;T&gt;(segment, (int)Size, (int)Size)
         /// </summary>
-        /// <returns></returns>
-        TT SoftmaxDerivative(int rowCount);
+        /// <returns>Read only segment containing the flattened Jacobian - dispose of it when no longer needed</returns>
+        IReadOnlyNumericSegment<T> SoftmaxJacobian();
 
         /// <summary>
         /// Returns a new tensor with the values specified in indices
@@ -1720,10 +1729,14 @@ namespace BrightData
     /// <summary>
     /// Cost functions measure the difference between predicted vs expected outputs
     /// </summary>
+    /// <remarks>
+    /// The predicted and expected segments supplied to <see cref="Cost"/> and <see cref="Gradient"/>
+    /// must have the same size.
+    /// </remarks>
     public interface ICostFunction<T> where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
     {
         /// <summary>
-        /// Calculates the cost between the predicated vs the expected values
+        /// Calculates the cost between the predicted vs the expected values
         /// </summary>
         /// <param name="predicted"></param>
         /// <param name="expected"></param>
@@ -1731,7 +1744,11 @@ namespace BrightData
         T Cost(IReadOnlyNumericSegment<T> predicted, IReadOnlyNumericSegment<T> expected);
 
         /// <summary>
-        /// Calculates the gradient of the cost function between the predicted vs expected values
+        /// Calculates the gradient of the cost function between the predicted vs expected values.
+        /// The gradient is returned as a per-element error signal: it points in the direction that
+        /// reduces the cost, so predicted values should be adjusted by adding the gradient (rather
+        /// than subtracting it). The signal is not normalised by the segment size - batch scaling
+        /// is absorbed by the learning rate.
         /// </summary>
         /// <param name="predicted"></param>
         /// <param name="expected"></param>

@@ -1,6 +1,8 @@
 ﻿using System;
+using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Numerics;
 using BrightData.Helper;
 using CommunityToolkit.HighPerformance.Buffers;
@@ -13,7 +15,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
     /// <param name="segment"></param>
     /// <typeparam name="T"></typeparam>
     /// <typeparam name="TT"></typeparam>
-    public abstract class ReadOnlyTensorBase<T, TT>(IReadOnlyNumericSegment<T> segment) : IReadOnlyTensorType<T, TT>, IHaveDataAsReadOnlyByteSpan
+    public abstract class ReadOnlyTensorBase<T, TT>(IReadOnlyNumericSegment<T> segment) : IReadOnlyTensorType<T, TT>, IHaveDataAsReadOnlyByteSpan, IHaveReadOnlyContiguousMemory<T>
         where T : unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
         where TT : IReadOnlyTensor<T>
     {
@@ -27,9 +29,35 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public uint Size => ReadOnlySegment.Size;
 
         /// <inheritdoc />
-        public abstract void WriteTo(BinaryWriter writer);
+        public ReadOnlySpan<T> ReadOnlySpan
+        {
+            get
+            {
+                var contiguous = ReadOnlySegment.Contiguous;
+                if (contiguous is not null)
+                    return contiguous.ReadOnlySpan;
+                return ReadOnlySegment.ToNewArray();
+            }
+        }
 
         /// <inheritdoc />
+        public ReadOnlyMemory<T> ContiguousMemory => ReadOnlySegment.GetMemory();
+
+        /// <summary>
+        /// Writes this tensor using the stream serialisation format:
+        /// [int: array type marker (1 = vector, 2 = matrix, 3 = 3D tensor, 4 = 4D tensor)]
+        /// [uint: dimensions, columns first (a matrix writes the column count then the row count, higher rank tensors also write the depth (and count))]
+        /// [bytes: the raw tensor values, little endian]
+        /// </summary>
+        /// <param name="writer">Writer to write to</param>
+        public abstract void WriteTo(BinaryWriter writer);
+
+        /// <summary>
+        /// Reads a tensor that was written using <see cref="WriteTo"/>, checking the array type marker
+        /// matches the expected value for this tensor type before reading the dimensions and values
+        /// </summary>
+        /// <param name="context">Context</param>
+        /// <param name="reader">Reader to read from</param>
         public abstract void Initialize(BrightDataContext context, BinaryReader reader);
 
         /// <inheritdoc />
@@ -150,7 +178,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public TT Softmax() => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.Softmax()));
 
         /// <inheritdoc />
-        public TT SoftmaxDerivative(int rowCount) => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.SoftmaxDerivative(rowCount)));
+        public IReadOnlyNumericSegment<T> SoftmaxJacobian() => ReadOnlySegment.SoftmaxDerivative();
 
         /// <inheritdoc />
         public TT CherryPick(params uint[] indices) => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.CherryPickIndices(indices)));
@@ -161,8 +189,41 @@ namespace BrightData.LinearAlgebra.ReadOnly
         /// <inheritdoc />
         public TT MapIndexed(Func<uint, T, T> mutator) => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.MapParallel(mutator)));
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Returns the tensor data as a read only byte span using the byte span serialisation format:
+        /// [uint: dimensions, columns first (a matrix writes the column count then the row count, higher rank tensors also write the depth (and count))]
+        /// [bytes: the raw tensor values, little endian]
+        /// Unlike the stream format used by <see cref="WriteTo"/>, this format contains no array type marker - it is consumed by
+        /// the matching byte span constructor of each tensor type (note that a vector writes no dimension header at all)
+        /// </summary>
         public abstract ReadOnlySpan<byte> DataAsBytes { get; }
+
+        /// <summary>
+        /// Creates the byte span serialisation format: a header of uint32 dimension values followed by the raw tensor values
+        /// </summary>
+        /// <param name="segment">Segment containing the tensor values</param>
+        /// <param name="header">Dimension values to write to the header, in order (columns first)</param>
+        protected static ReadOnlySpan<byte> CreateDataWithHeader(IReadOnlyNumericSegment<T> segment, params uint[] header)
+        {
+            var headerSize = header.Length * sizeof(uint);
+            var buffer = segment.AsBytes();
+            var ret = new Span<byte>(new byte[buffer.Length + headerSize]);
+            for (var i = 0; i < header.Length; i++)
+                BinaryPrimitives.WriteUInt32LittleEndian(ret[(i * sizeof(uint))..], header[i]);
+            buffer.CopyTo(ret[headerSize..]);
+            return ret;
+        }
+
+        /// <summary>
+        /// Creates a preview of the first values of this tensor (see <see cref="Consts.DefaultPreviewSize"/>) for use in ToString
+        /// </summary>
+        protected string CreateValuePreview()
+        {
+            var preview = String.Join("|", ReadOnlySegment.Values.Take(Consts.DefaultPreviewSize));
+            if (Size > Consts.DefaultPreviewSize)
+                preview += "|...";
+            return preview;
+        }
 
         /// <summary>
         /// Creates a tensor type from a memory owner of T

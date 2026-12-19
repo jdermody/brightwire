@@ -27,7 +27,7 @@ namespace BrightData.LinearAlgebra.Segments
         /// Constructor
         /// </summary>
         /// <param name="data">Rented buffer from pool</param>
-        public ArrayPoolTensorSegment(MemoryOwner<T> data) : base(data.DangerousGetArray().Array!)
+        public ArrayPoolTensorSegment(MemoryOwner<T> data) : base(GetBackingArray(data))
         {
             _memoryOwner = data;
             #if DEBUG
@@ -35,6 +35,17 @@ namespace BrightData.LinearAlgebra.Segments
                 Debugger.Break();
             #endif
         }
+
+        /// <summary>
+        /// Returns the array backing a pooled <see cref="MemoryOwner{T}"/>, guarding against native-memory-backed
+        /// owners (which have no array). Those would otherwise cause a <see cref="NullReferenceException"/> in the
+        /// array-based members inherited from <see cref="MutableTensorSegment{T}"/>.
+        /// </summary>
+        static T[] GetBackingArray(MemoryOwner<T> data) =>
+            data.DangerousGetArray().Array ?? throw new NotSupportedException(
+                "The MemoryOwner<T> (Parameter 'data') must be backed by an array " +
+                "(e.g. one allocated via MemoryOwner<T>.Allocate). " +
+                "Native-memory-backed owners are not supported by ArrayPoolTensorSegment.");
 
         /// <inheritdoc />
         public override void Dispose()

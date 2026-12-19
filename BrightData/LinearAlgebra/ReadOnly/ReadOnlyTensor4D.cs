@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using BrightData.LinearAlgebra.ReadOnlyTensorValueSemantics;
 using BrightData.LinearAlgebra.Segments;
 using CommunityToolkit.HighPerformance;
 using CommunityToolkit.HighPerformance.Buffers;
@@ -14,18 +13,22 @@ namespace BrightData.LinearAlgebra.ReadOnly
     /// <summary>
     /// Read only 4D tensor
     /// </summary>
-    public class ReadOnlyTensor4D<T> : ReadOnlyTensorBase<T, IReadOnlyTensor4D<T>>, IReadOnlyTensor4D<T>, IEquatable<ReadOnlyTensor4D<T>>, IHaveReadOnlyContiguousMemory<T>, IHaveDataAsReadOnlyByteSpan
+    public class ReadOnlyTensor4D<T> : ReadOnlyTensorBase<T, IReadOnlyTensor4D<T>>, IReadOnlyTensor4D<T>, IEquatable<ReadOnlyTensor4D<T>>
         where T : unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
     {
         const int HeaderSize = 16;
-        readonly ReadOnlyTensor4DValueSemantics<T, ReadOnlyTensor4D<T>> _valueSemantics;
+        readonly ReadOnlyTensorValueSemantics<T, ReadOnlyTensor4D<T>> _valueSemantics;
+        static readonly Func<ReadOnlyTensor4D<T>, (uint, uint, uint, uint)> ShapeKey = t => (t.RowCount, t.ColumnCount, t.Depth, t.Count);
 
         /// <summary>
         /// Creates a 4D tensor from 3D tensors
         /// </summary>
-        /// <param name="tensors"></param>
+        /// <param name="tensors">3D tensors to stack into this tensor - all must have the same dimensions</param>
+        /// <exception cref="ArgumentException">Thrown when no tensors are supplied or when tensors have differing dimensions</exception>
         public ReadOnlyTensor4D(IReadOnlyTensor3D<T>[] tensors) : base(new ReadOnlyTensorSegment<T>(ReadOnlyMemory<T>.Empty))
         {
+            if (tensors.Length == 0)
+                throw new ArgumentException("At least one 3D tensor is required", nameof(tensors));
             Count = (uint)tensors.Length;
             var firstTensor = tensors[0];
             RowCount = firstTensor.RowCount;
@@ -36,50 +39,55 @@ namespace BrightData.LinearAlgebra.ReadOnly
             var ptr = data.AsSpan();
             uint offset = 0;
             foreach (var tensor in tensors) {
+                if (tensor.RowCount != RowCount || tensor.ColumnCount != ColumnCount || tensor.Depth != Depth)
+                    throw new ArgumentException($"Expected all tensors to have depth {Depth}, {RowCount} rows and {ColumnCount} columns", nameof(tensors));
                 var temp = SpanOwner<T>.Empty;
                 var span = tensor.GetSpan(ref temp, out var wasTempUsed);
-                span.CopyTo(ptr.Slice((int)offset, (int)TensorSize));
-                if(wasTempUsed)
-                    temp.Dispose();
+                try {
+                    span.CopyTo(ptr.Slice((int)offset, (int)TensorSize));
+                }
+                finally {
+                    if (wasTempUsed)
+                        temp.Dispose();
+                }
                 offset += TensorSize;
             }
             ReadOnlySegment = new ReadOnlyTensorSegment<T>(data);
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
         }
 
         /// <summary>
         /// Create tensor from segment
         /// </summary>
-        /// <param name="segment"></param>
-        /// <param name="count"></param>
-        /// <param name="depth"></param>
-        /// <param name="rowCount"></param>
-        /// <param name="columnCount"></param>
-        /// <exception cref="ArgumentNullException"></exception>
+        /// <param name="segment">Segment containing the tensor values</param>
+        /// <param name="count">Number of 3D tensors</param>
+        /// <param name="depth">Number of matrices</param>
+        /// <param name="rowCount">Number of rows</param>
+        /// <param name="columnCount">Number of columns</param>
+        /// <exception cref="ArgumentException">Thrown when tensor size * count does not equal the segment size</exception>
         public ReadOnlyTensor4D(IReadOnlyNumericSegment<T> segment, uint count, uint depth, uint rowCount, uint columnCount) : base(segment)
         {
-            if(segment.Contiguous is null)
-                throw new ArgumentNullException(nameof(segment), "Expected a contiguous segment");
             Count = count;
             Depth = depth;
             RowCount = rowCount;
             ColumnCount = columnCount;
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
             if (TensorSize * Count != ReadOnlySegment.Size)
                 throw new ArgumentException($"Expected tensor size ({TensorSize}) * count ({Count}) to equal input size ({ReadOnlySegment.Size})");
         }
 
         /// <summary>
-        /// Creates a tensor from bytes
+        /// Creates a tensor from bytes in the byte span serialisation format:
+        /// [uint: column count][uint: row count][uint: depth][uint: count][bytes: raw values] (produced by <see cref="DataAsBytes"/>)
         /// </summary>
-        /// <param name="data"></param>
+        /// <param name="data">Byte span containing the header followed by the tensor values</param>
         public ReadOnlyTensor4D(ReadOnlySpan<byte> data) : base(new ReadOnlyTensorSegment<T>(data[HeaderSize..].Cast<byte, T>().ToArray()))
         {
             ColumnCount = BinaryPrimitives.ReadUInt32LittleEndian(data);
             RowCount = BinaryPrimitives.ReadUInt32LittleEndian(data[4..]);
             Depth = BinaryPrimitives.ReadUInt32LittleEndian(data[8..]);
             Count = BinaryPrimitives.ReadUInt32LittleEndian(data[12..]);
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
             if (TensorSize * Count != ReadOnlySegment.Size)
                 throw new ArgumentException($"Expected tensor size ({TensorSize}) * count ({Count}) to equal input size ({ReadOnlySegment.Size})");
         }
@@ -98,25 +106,10 @@ namespace BrightData.LinearAlgebra.ReadOnly
             Depth = depth;
             RowCount = rowCount;
             ColumnCount = columnCount;
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
             if (TensorSize * Count != ReadOnlySegment.Size)
                 throw new ArgumentException($"Expected tensor size ({TensorSize}) * count ({Count}) to equal input size ({ReadOnlySegment.Size})");
         }
-
-        //static IReadOnlyTensor3D<T>[] BuildTensors(ReadOnlySpan<T> floats, uint count, uint depth, uint rows, uint columns)
-        //{
-        //    var ret = new IReadOnlyTensor3D<T>[count];
-        //    var matrixSize = (int)(columns * rows);
-        //    for (uint i = 0; i < count; i++) {
-        //        var matrices = new IReadOnlyMatrix<T>[depth];
-        //        for (uint j = 0; j < depth; j++) {
-        //            matrices[j] = new ReadOnlyMatrix<T>(floats[..matrixSize].ToArray(), rows, columns);
-        //            floats = floats[matrixSize..];
-        //        }
-        //        ret[i] = new ReadOnlyTensor3D<T>(matrices);
-        //    }
-        //    return ret;
-        //}
 
         /// <inheritdoc />
         public override void WriteTo(BinaryWriter writer)
@@ -140,23 +133,8 @@ namespace BrightData.LinearAlgebra.ReadOnly
             Depth = reader.ReadUInt32();
             Count = reader.ReadUInt32();
             ReadOnlySegment = new ReadOnlyTensorSegment<T>(reader.BaseStream.ReadArray<T>(TensorSize * Count));
-            Unsafe.AsRef(in _valueSemantics) = new(this);
+            Unsafe.AsRef(in _valueSemantics) = new(this, ShapeKey);
         }
-
-        /// <inheritdoc />
-        public ReadOnlySpan<T> ReadOnlySpan
-        {
-            get
-            {
-                var contiguous = ReadOnlySegment.Contiguous;
-                if (contiguous is not null)
-                    return contiguous.ReadOnlySpan;
-                return ReadOnlySegment.ToNewArray();
-            }
-        }
-
-        /// <inheritdoc />
-        public ReadOnlyMemory<T> ContiguousMemory => ReadOnlySegment.GetMemory();
 
         /// <inheritdoc />
         public uint Count { get; private set; }
@@ -202,28 +180,13 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public bool Equals(ReadOnlyTensor4D<T>? other) => _valueSemantics.Equals(other);
 
         /// <inheritdoc />
-        public override string ToString()
-        {
-            var preview = String.Join("|", ReadOnlySegment.Values.Take(Consts.DefaultPreviewSize));
-            if (Size > Consts.DefaultPreviewSize)
-                preview += "|...";
-            return $"Read Only Tensor 4D (Count: {Count}, Depth: {Depth}, Rows: {RowCount}, Columns: {ColumnCount}) {preview}";
-        }
+        public override string ToString() => $"Read Only Tensor 4D (Count: {Count}, Depth: {Depth}, Rows: {RowCount}, Columns: {ColumnCount}) {CreateValuePreview()}";
 
         /// <inheritdoc />
         public override ReadOnlySpan<byte> DataAsBytes => GetDataAsBytes(ReadOnlySegment, Count, Depth, RowCount, ColumnCount);
 
         internal static ReadOnlySpan<byte> GetDataAsBytes(IReadOnlyNumericSegment<T> segment, uint count, uint depth, uint rowCount, uint columnCount)
-        {
-            var buffer = segment.AsBytes();
-            var ret = new Span<byte>(new byte[buffer.Length + HeaderSize]);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret, columnCount);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret[4..], rowCount);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret[8..], depth);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret[12..], count);
-            buffer.CopyTo(ret[HeaderSize..]);
-            return ret;
-        }
+            => CreateDataWithHeader(segment, columnCount, rowCount, depth, count);
 
         /// <inheritdoc />
         protected override ReadOnlyTensor4D<T> Create(MemoryOwner<T> memory)

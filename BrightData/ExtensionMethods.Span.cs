@@ -1347,16 +1347,19 @@ namespace BrightData
         }
 
         /// <summary>
-        /// Creates a new tensor segment with softmax derivative applied to each value in this tensor segment
+        /// Computes the softmax derivative (Jacobian) of this span, assuming its values are softmax outputs:
+        /// element (x, y) of the Jacobian is xVal * (1 - xVal) when x == y, and -xVal * yVal otherwise.
+        /// The flattened Length x Length Jacobian (Length squared values) is returned as a buffer - reinterpret
+        /// it as a matrix when needed
         /// </summary>
         /// <param name="segment"></param>
-        /// <param name="rowCount"></param>
         /// <returns></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public static MemoryOwner<T> SoftmaxDerivative<T>(this ReadOnlySpan<T> segment, int rowCount)
+        public static MemoryOwner<T> SoftmaxDerivative<T>(this ReadOnlySpan<T> segment)
             where T : unmanaged, INumber<T>
         {
-            var ret = Allocate<T>(segment.Length * segment.Length, false);
+            var rowCount = segment.Length;
+            var ret = Allocate<T>(rowCount * rowCount, false);
             var span = ret.Span;
             for (int i = 0, len = ret.Length; i < len; i++) {
                 var x = i % rowCount;

@@ -36,12 +36,24 @@ namespace BrightWire
         float Compute(float[] output, float[] targetOutput);
 
 		/// <summary>
+		/// Calculates the error signal used to train the network: the direction in which the
+		/// outputs should be adjusted to reduce the error. This is the negative gradient of the
+		/// loss with respect to the outputs - consumers add it to the outputs and weights (scaled
+		/// by the learning rate) rather than subtracting it.
+		/// </summary>
+		/// <param name="output">The mini batch of output vectors</param>
+		/// <param name="targetOutput">The mini batch of expected target vectors</param>
+		/// <returns></returns>
+		IMatrix<float> CalculateErrorSignal(IMatrix<float> output, IMatrix<float> targetOutput);
+
+		/// <summary>
 		/// Calculates the gradient of the error function
 		/// </summary>
 		/// <param name="output">The mini batch of output vectors</param>
 		/// <param name="targetOutput">The mini batch of expected target vectors</param>
 		/// <returns></returns>
-		IMatrix<float> CalculateGradient(IMatrix<float> output, IMatrix<float> targetOutput);
+		[Obsolete("CalculateGradient has been renamed to CalculateErrorSignal: the value returned is an error signal (the negative gradient of the loss), which consumers add - rather than subtract - to reduce the error.")]
+		IMatrix<float> CalculateGradient(IMatrix<float> output, IMatrix<float> targetOutput) => CalculateErrorSignal(output, targetOutput);
 	}
 
 	/// <summary>

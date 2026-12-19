@@ -34,7 +34,7 @@ namespace BrightData.LinearAlgebra
             ColumnCount = columns;
             MatrixSize = rows * columns;
             TotalSize = MatrixSize * depth;
-#if  DEBUG
+#if DEBUG
             if (data.Size != TotalSize)
                 throw new ArgumentException("Sizes do not align");
 #endif
@@ -146,13 +146,13 @@ namespace BrightData.LinearAlgebra
             var ret = Lap.CreateTensor3D(Depth, newRows, newColumns, true);
 
             for (uint k = 0; k < Depth; k++) {
-                for (uint i = 0; i < newRows; i++) {
-                    for (uint j = 0; j < newColumns; j++) {
+                for (uint i = 0; i < newRows; i++) {         // i indexes destination rows
+                    for (uint j = 0; j < newColumns; j++) {   // j indexes destination columns
                         if (i < padding || j < padding)
                             continue;
                         if (i >= newRows - padding || j >= newColumns - padding)
                             continue;
-                        ret[k, j, i] = this[k, j - padding, i - padding];
+                        ret[k, i, j] = this[k, i - padding, j - padding];
                     }
                 }
             }
@@ -166,9 +166,9 @@ namespace BrightData.LinearAlgebra
             var newColumns = ColumnCount - padding * 2;
             var ret = Lap.CreateTensor3D(Depth, newRows, newColumns, true);
             for (uint k = 0; k < Depth; k++) {
-                for (uint i = 0; i < newRows; i++) {
-                    for (uint j = 0; j < newColumns; j++) {
-                        ret[k, j, i] = this[k, j + padding, i + padding];
+                for (uint i = 0; i < newRows; i++) {         // i indexes destination rows
+                    for (uint j = 0; j < newColumns; j++) {   // j indexes destination columns
+                        ret[k, i, j] = this[k, i + padding, j + padding];
                     }
                 }
             }

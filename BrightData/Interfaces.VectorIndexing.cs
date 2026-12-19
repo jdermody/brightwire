@@ -134,14 +134,19 @@ namespace BrightData
         /// Returns a list of vector indices ranked by the distance between that vector and a comparison vector
         /// </summary>
         /// <param name="vector">Vector to compare</param>
-        /// <returns></returns>
+        /// <returns>Vector indices ordered from nearest to farthest. Note that approximate
+        /// indexing strategies (KNN search providers, HNSW) may return fewer indices than
+        /// the set contains - see the individual strategy documentation for result caps.</returns>
         IEnumerable<uint> Rank(ReadOnlySpan<T> vector);
 
         /// <summary>
         /// Returns the index of the closest vector in the set to each of the supplied vectors
         /// </summary>
-        /// <param name="vector">Vectors to compare</param>
-        /// <returns></returns>
+        /// <param name="vector">Vectors to compare. One result is returned per input vector.</param>
+        /// <returns>An array whose length equals the number of input vectors, where each
+        /// element is the index (in the set) of the vector closest to the corresponding input.
+        /// Returns an empty array when no input vectors are supplied.</returns>
+        /// <exception cref="InvalidOperationException">Thrown when the set is empty.</exception>
         uint[] Closest(ReadOnlyMemory<T>[] vector);
     }
 

@@ -21,6 +21,11 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
 
         public DiskBasedVectorStorage(string filePath, uint vectorSize)
         {
+            if (string.IsNullOrEmpty(filePath))
+                throw new ArgumentException("A file path is required for disk-based vector storage.", nameof(filePath));
+            if (vectorSize == 0)
+                throw new ArgumentOutOfRangeException(nameof(vectorSize), "Vector size must be greater than zero.");
+
             _filePath = filePath;
             VectorSize = vectorSize;
             _elementSize = Marshal.SizeOf<T>();
@@ -36,14 +41,17 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
 
             // Calculate current vector count
             var fileLength = RandomAccess.GetLength(_fileHandle);
-            if (fileLength % (VectorSize * _elementSize) != 0)
+            var vectorByteSize = (long)VectorSize * _elementSize;
+            if (fileLength % vectorByteSize != 0)
                 throw new IOException("Corrupt vector storage file: size is not a multiple of vector size.");
 
-            _vectorCount = fileLength / (VectorSize * _elementSize);
+            _vectorCount = fileLength / vectorByteSize;
         }
 
         public void Dispose()
         {
+            if (_disposed)
+                return;
             _disposed = true;
             _fileHandle.Dispose();
         }
@@ -57,10 +65,12 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
             get
             {
                 ThrowIfDisposed();
+                if (index >= Size)
+                    throw new ArgumentOutOfRangeException(nameof(index), $"Vector index {index} is out of range (size {Size}).");
                 // Must allocate: caller owns the returned span, so we cannot use ArrayPool
                 // (returning to pool would invalidate the span).
                 var buffer = new T[VectorSize];
-                var offset = index * VectorSize * (uint)_elementSize;
+                var offset = (long)index * VectorSize * _elementSize;
                 var bytes = MemoryMarshal.AsBytes(buffer.AsSpan());
 
                 var read = RandomAccess.Read(_fileHandle, bytes, offset);
@@ -73,8 +83,10 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
         public ReadOnlyMemory<T> Get(uint index)
         {
             ThrowIfDisposed();
+            if (index >= Size)
+                throw new ArgumentOutOfRangeException(nameof(index), $"Vector index {index} is out of range (size {Size}).");
             var buffer = new T[VectorSize];
-            var offset = index * VectorSize * (uint)_elementSize;
+            var offset = (long)index * VectorSize * _elementSize;
             var bytes = MemoryMarshal.AsBytes(buffer.AsSpan());
 
             var read = RandomAccess.Read(_fileHandle, bytes, offset);
@@ -91,17 +103,23 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
 
             lock (_writeLock)
             {
-                var index = (uint)Interlocked.Increment(ref _vectorCount) - 1;
-                var offset = index * VectorSize * (uint)_elementSize;
-                var newLength = offset + vector.Length * (uint)_elementSize;
+                var index = (uint)_vectorCount;
+                var offset = index * (long)VectorSize * _elementSize;
+                var newLength = offset + (long)vector.Length * _elementSize;
 
                 // Grow the file if needed
                 var currentLength = RandomAccess.GetLength(_fileHandle);
                 if (newLength > currentLength)
                     RandomAccess.SetLength(_fileHandle, newLength);
 
+                // RandomAccess.Write writes the full span or throws, so a short write
+                // cannot be observed here.
                 var bytes = MemoryMarshal.AsBytes(vector);
                 RandomAccess.Write(_fileHandle, bytes, offset);
+
+                // Publish the vector only after the write completes so Size never
+                // reports a vector that is not fully on disk.
+                Interlocked.Increment(ref _vectorCount);
                 return index;
             }
         }
@@ -117,7 +135,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
                     var buffer = ArrayPool<T>.Shared.Rent((int)VectorSize);
                     try
                     {
-                        var offset = i * VectorSize * (uint)_elementSize;
+                        var offset = (long)i * VectorSize * _elementSize;
                         var bytes = MemoryMarshal.AsBytes(buffer.AsSpan(0, (int)VectorSize));
                         var read = RandomAccess.Read(_fileHandle, bytes, offset);
                         if (read != bytes.Length)
@@ -137,7 +155,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
                     var buffer = ArrayPool<T>.Shared.Rent((int)VectorSize);
                     try
                     {
-                        var offset = (uint)i * VectorSize * (uint)_elementSize;
+                        var offset = (long)i * VectorSize * _elementSize;
                         var bytes = MemoryMarshal.AsBytes(buffer.AsSpan(0, (int)VectorSize));
                         var read = RandomAccess.Read(_fileHandle, bytes, offset);
                         if (read != bytes.Length)
@@ -164,7 +182,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
                     var buffer = ArrayPool<T>.Shared.Rent((int)VectorSize);
                     try
                     {
-                        var offset = vectorIndex * VectorSize * (uint)_elementSize;
+                        var offset = (long)vectorIndex * VectorSize * _elementSize;
                         var bytes = MemoryMarshal.AsBytes(buffer.AsSpan(0, (int)VectorSize));
                         var read = RandomAccess.Read(_fileHandle, bytes, offset);
                         if (read != bytes.Length)
@@ -188,7 +206,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
                         var buffer = ArrayPool<T>.Shared.Rent((int)VectorSize);
                         try
                         {
-                            var offset = vectorIndex * VectorSize * (uint)_elementSize;
+                            var offset = (long)vectorIndex * VectorSize * _elementSize;
                             var bytes = MemoryMarshal.AsBytes(buffer.AsSpan(0, (int)VectorSize));
                             var read = RandomAccess.Read(_fileHandle, bytes, offset);
                             if (read != bytes.Length)

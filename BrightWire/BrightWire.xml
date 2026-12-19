@@ -562,22 +562,93 @@
             Binary classification rounds outputs to 1 or 0 and compares them against the target
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.ErrorMetric.CategoricalCrossEntropy">
+            <summary>
+            Categorical (softmax) cross entropy error for multi-class classification
+            https://en.wikipedia.org/wiki/Cross_entropy#Cross-entropy_loss_function_and_logistic_regression
+            </summary>
+            <remarks>
+            The loss math is delegated to the categorical cross entropy cost function so that there is a
+            single definition of the multi-class loss across the library. The output vector must have
+            exactly numClasses values (e.g. a softmax activation over the classes). NaNs are deliberately
+            not sanitised - they propagate so that degenerated networks can be detected by callers.
+            </remarks>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.ErrorMetric.CrossEntropy">
             <summary>
             Cross entropy error
             https://en.wikipedia.org/wiki/Cross_entropy#Cross-entropy_error_function_and_logistic_regression
             </summary>
+            <remarks>
+            The loss math is delegated to the cross entropy cost function so that there is a single
+            definition of the logistic loss across the library: predictions are clamped to [0, 1] and
+            the logarithm arguments are nudged by epsilon, so extreme outputs produce a large but
+            finite error (rather than saturating at 1e20 via Constrain). NaNs are deliberately not
+            sanitised - they propagate so that degenerated networks can be detected by callers.
+            </remarks>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.ErrorMetric.MeanAbsoluteError">
+            <summary>
+            Mean absolute error (L1) for regression problems
+            https://en.wikipedia.org/wiki/Error_function#Mean_absolute_error
+            </summary>
+            <remarks>
+            The loss math is delegated to the mean absolute error cost function. NaNs are deliberately
+            not sanitised - they propagate so that degenerated networks can be detected by callers.
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.ErrorMetric.OneHotEncoding">
             <summary>
             Finds the single index of the highest activation and compares it to the target index
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.ErrorMetric.Perplexity">
+            <summary>
+            Perplexity: the exponential of the cross entropy error (the inverse probability of the target)
+            https://en.wikipedia.org/wiki/Perplexity
+            </summary>
+            <remarks>
+            Wraps another metric and reports exp(Compute) per sample. Note that averaging per-sample
+            perplexities (as the training engine does) yields the arithmetic mean, whereas the standard
+            corpus perplexity is the exponential of the mean cross entropy - use the Perplexity extension
+            over a sequence of execution results for that.
+            </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.ErrorMetric.Perplexity.#ctor(BrightWire.IErrorMetric)">
+            <summary>
+            Perplexity: the exponential of the cross entropy error (the inverse probability of the target)
+            https://en.wikipedia.org/wiki/Perplexity
+            </summary>
+            <remarks>
+            Wraps another metric and reports exp(Compute) per sample. Note that averaging per-sample
+            perplexities (as the training engine does) yields the arithmetic mean, whereas the standard
+            corpus perplexity is the exponential of the mean cross entropy - use the Perplexity extension
+            over a sequence of execution results for that.
+            </remarks>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.ErrorMetric.Quadratic">
             <summary>
-            Quadratic error
+            Quadratic error (half mean squared error)
             https://en.wikipedia.org/wiki/Mean_squared_error#Loss_function
             </summary>
+            <remarks>
+            The loss math is delegated to the mean squared error cost function so that there is a
+            single definition of the quadratic loss across the library: the reported error is
+            0.5 * mean((output - target)^2) per sample. NaNs are deliberately not sanitised - they
+            propagate so that degenerated networks can be detected by callers.
+            </remarks>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.ErrorMetric.RootMeanSquaredError">
+            <summary>
+            Root mean squared error for regression problems
+            https://en.wikipedia.org/wiki/Error_function#Root-mean-square_error
+            </summary>
+            <remarks>
+            Delegates to the mean squared error cost function - which is scaled by 0.5 - so the cost is
+            doubled before the square root to yield the true root mean squared error. The error signal
+            matches the quadratic family (target - output). NaNs are deliberately not sanitised - they
+            propagate so that degenerated networks can be detected by callers.
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.GradientDescent.AdaGrad">
             <summary>
@@ -1220,6 +1291,21 @@
             Error metrics
             </summary>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single})">
+            <summary>
+            Constructor
+            </summary>
+            <param name="lap">Linear algebra provider - used by the cost-function backed metrics</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.CreateCategoricalCrossEntropy(System.UInt32)">
+            <summary>
+            Creates a categorical (softmax) cross entropy error metric for multi-class classification.
+            The output vector of the network must have exactly numClasses values (e.g. a softmax
+            activation over the classes).
+            </summary>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+            <returns></returns>
+        </member>
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.BinaryClassification">
             <summary>
             Binary classification error metric
@@ -1238,6 +1324,21 @@
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.Quadratic">
             <summary>
             Quadratic error metric
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.MeanAbsoluteError">
+            <summary>
+            Mean absolute error (L1) metric
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.RootMeanSquaredError">
+            <summary>
+            Root mean squared error metric
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.Perplexity">
+            <summary>
+            Perplexity metric (the exponential of the cross entropy error)
             </summary>
         </member>
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetric">
@@ -3012,6 +3113,17 @@
             <param name="weightInitialisation"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExtensionMethods.Perplexity(System.Collections.Generic.IEnumerable{BrightWire.Models.ExecutionResult},BrightWire.IErrorMetric)">
+            <summary>
+            Calculates the corpus perplexity - the exponential of the mean cross entropy error - from a
+            sequence of execution results (e.g. from an execution engine). Use with a cross entropy based
+            metric such as graph.ErrorMetric.CrossEntropy or a categorical cross entropy metric. Note
+            that averaging per-sample perplexities instead yields the arithmetic mean, not this.
+            </summary>
+            <param name="results">The execution results</param>
+            <param name="crossEntropyMetric">The cross entropy based metric to calculate errors with</param>
+            <returns></returns>
+        </member>
         <member name="T:BrightWire.Helper.PropertySet">
             <summary>
             Property set implementation
@@ -3650,6 +3762,17 @@
             </summary>
             <param name="output">The vector that was the output of the model</param>
             <param name="targetOutput">The vector that the model was expected to output</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.IErrorMetric.CalculateErrorSignal(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single})">
+            <summary>
+            Calculates the error signal used to train the network: the direction in which the
+            outputs should be adjusted to reduce the error. This is the negative gradient of the
+            loss with respect to the outputs - consumers add it to the outputs and weights (scaled
+            by the learning rate) rather than subtracting it.
+            </summary>
+            <param name="output">The mini batch of output vectors</param>
+            <param name="targetOutput">The mini batch of expected target vectors</param>
             <returns></returns>
         </member>
         <member name="M:BrightWire.IErrorMetric.CalculateGradient(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single})">

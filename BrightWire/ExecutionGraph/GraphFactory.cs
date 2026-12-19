@@ -45,6 +45,7 @@ namespace BrightWire.ExecutionGraph
 		{
 			LinearAlgebraProvider = lap;
 			WeightInitialisation = new WeightInitialisationProvider(LinearAlgebraProvider);
+			ErrorMetric = new ErrorMetricProvider(LinearAlgebraProvider);
 			GraphOperation = new GraphOperationProvider();
 			GraphAction = new GraphActionProvider();
 			_defaultPropertySet = propertySet ?? new PropertySet(LinearAlgebraProvider) {
@@ -859,30 +860,72 @@ namespace BrightWire.ExecutionGraph
 		/// </summary>
 		public class ErrorMetricProvider
 		{
+			readonly LinearAlgebraProvider<float> _lap;
+
+			/// <summary>
+			/// Constructor
+			/// </summary>
+			/// <param name="lap">Linear algebra provider - used by the cost-function backed metrics</param>
+			public ErrorMetricProvider(LinearAlgebraProvider<float> lap)
+			{
+				_lap = lap;
+				BinaryClassification = new ErrorMetric.BinaryClassification();
+				CrossEntropy = new ErrorMetric.CrossEntropy(lap);
+				OneHotEncoding = new ErrorMetric.OneHotEncoding();
+				Quadratic = new ErrorMetric.Quadratic(lap);
+				MeanAbsoluteError = new ErrorMetric.MeanAbsoluteError(lap);
+				RootMeanSquaredError = new ErrorMetric.RootMeanSquaredError(lap);
+				Perplexity = new ErrorMetric.Perplexity(CrossEntropy);
+			}
+
+			/// <summary>
+			/// Creates a categorical (softmax) cross entropy error metric for multi-class classification.
+			/// The output vector of the network must have exactly numClasses values (e.g. a softmax
+			/// activation over the classes).
+			/// </summary>
+			/// <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+			/// <returns></returns>
+			public IErrorMetric CreateCategoricalCrossEntropy(uint numClasses) => new ErrorMetric.CategoricalCrossEntropy(_lap, numClasses);
+
 			/// <summary>
 			/// Binary classification error metric
 			/// </summary>
-			public IErrorMetric BinaryClassification { get; } = new ErrorMetric.BinaryClassification();
+			public IErrorMetric BinaryClassification { get; }
 
 			/// <summary>
 			/// Cross entropy error metric
 			/// </summary>
-			public IErrorMetric CrossEntropy { get; } = new ErrorMetric.CrossEntropy();
+			public IErrorMetric CrossEntropy { get; }
 
 			/// <summary>
 			/// One hot encoding error metric
 			/// </summary>
-			public IErrorMetric OneHotEncoding { get; } = new ErrorMetric.OneHotEncoding();
+			public IErrorMetric OneHotEncoding { get; }
 
 			/// <summary>
 			/// Quadratic error metric
 			/// </summary>
-			public IErrorMetric Quadratic { get; } = new ErrorMetric.Quadratic();
+			public IErrorMetric Quadratic { get; }
+
+			/// <summary>
+			/// Mean absolute error (L1) metric
+			/// </summary>
+			public IErrorMetric MeanAbsoluteError { get; }
+
+			/// <summary>
+			/// Root mean squared error metric
+			/// </summary>
+			public IErrorMetric RootMeanSquaredError { get; }
+
+			/// <summary>
+			/// Perplexity metric (the exponential of the cross entropy error)
+			/// </summary>
+			public IErrorMetric Perplexity { get; }
 		}
 		/// <summary>
 		/// Error metrics
 		/// </summary>
-		public ErrorMetricProvider ErrorMetric { get; } = new();
+		public ErrorMetricProvider ErrorMetric { get; }
 
 		/// <summary>
 		/// Prebuilt weight initialisers

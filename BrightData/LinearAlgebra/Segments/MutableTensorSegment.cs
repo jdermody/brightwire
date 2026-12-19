@@ -2,13 +2,12 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Runtime.CompilerServices;
 using CommunityToolkit.HighPerformance.Buffers;
 
 namespace BrightData.LinearAlgebra.Segments
 {
     /// <summary>
-    /// A tensor segment based on a float array
+    /// A mutable tensor segment backed by an array of values
     /// </summary>
     public class MutableTensorSegment<T> : INumericSegment<T>, IHaveReadOnlyContiguousMemory<T> where T: unmanaged, INumber<T>
     {
@@ -106,8 +105,8 @@ namespace BrightData.LinearAlgebra.Segments
         /// <inheritdoc />
         public override string ToString()
         {
-            var preview = string.Join("|", Values.Take(8));
-            if (Size > 8)
+            var preview = string.Join("|", Values.Take(Consts.DefaultPreviewSize));
+            if (Size > Consts.DefaultPreviewSize)
                 preview += "|...";
             return $"{SegmentType} ({Size}): {preview}";
         }
@@ -141,13 +140,7 @@ namespace BrightData.LinearAlgebra.Segments
         }
 
         /// <inheritdoc />
-        public unsafe void Clear()
-        {
-            fixed (T* ptr = &_data[0])
-            {
-                Unsafe.InitBlock(ptr, 0, Size * sizeof(float));
-            }
-        }
+        public void Clear() => Array.Clear(_data, 0, (int)Size);
 
         /// <inheritdoc />
         public (T[] Array, uint Offset, uint Stride) GetUnderlyingArray() => (_data, 0, 1);

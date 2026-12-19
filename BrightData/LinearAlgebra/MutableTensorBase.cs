@@ -65,20 +65,25 @@ namespace BrightData.LinearAlgebra
         public override void Initialize(BrightDataContext context, BinaryReader reader)
         {
             var shape = reader.ReadStructArray<uint>();
-            Shape = shape;
-            var size = shape.Aggregate(1, (p, c) => p * (int)c);
-            var data = reader.ReadBytes(size * sizeof(T));
+            // Accumulate in uint to avoid overflowing int for large element counts.
+            var size = shape.Aggregate(1u, (p, c) => p * c);
+            var data = reader.ReadBytes((int)(size * (uint)sizeof(T)));
 
             if (context.LinearAlgebraProvider is not LAP lap)
-                throw new ArgumentException($"Expected linear algebra provider of type {typeof(T)}");
+                throw new ArgumentException($"Expected linear algebra provider of type {typeof(LAP)}");
             Lap = lap;
             Lap.AddToScope(this);
 
-            Segment = Lap.CreateSegment((uint)size, false);
+            Segment = Lap.CreateSegment(size, false);
             Segment.CopyFrom(MemoryMarshal.Cast<byte, T>(data));
             Segment.AddRef();
 
             ReadOnlySegment = Segment;
+
+            // Shape is assigned last so that shape-validating setters run against a fully-initialised
+            // segment. The vector setter compares the incoming shape against Size (=> ReadOnlySegment.Size),
+            // which would be null here because deserialization creates the object without invoking a constructor.
+            Shape = shape;
         }
 
         /// <summary>

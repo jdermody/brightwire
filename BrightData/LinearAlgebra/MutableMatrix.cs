@@ -38,7 +38,21 @@ namespace BrightData.LinearAlgebra
         public uint ColumnCount { get; private set; } = columns;
 
         /// <inheritdoc />
-        public sealed override uint TotalSize { get; protected set; } = rows * columns;
+        public sealed override uint TotalSize { get; protected set; } = ValidateSizes(data, rows, columns);
+
+        /// <summary>
+        /// Calculates the total size from the declared shape, validating (in debug builds) that it
+        /// matches the segment size - matching the guards in the MutableTensor3D / MutableTensor4D constructors.
+        /// </summary>
+        static uint ValidateSizes(INumericSegment<T> segment, uint rowCount, uint columnCount)
+        {
+            var total = rowCount * columnCount;
+#if DEBUG
+            if (segment.Size != total)
+                throw new ArgumentException("Sizes do not align");
+#endif
+            return total;
+        }
 
         /// <inheritdoc />
         public sealed override uint[] Shape
@@ -118,6 +132,8 @@ namespace BrightData.LinearAlgebra
         /// <inheritdoc />
         public ReadOnlySpan<T> GetColumnSpan(uint columnIndex)
         {
+            if (columnIndex >= ColumnCount)
+                throw new ArgumentOutOfRangeException(nameof(columnIndex), $"Number of columns is {ColumnCount} but index {columnIndex} was requested");
             if (Segment.Contiguous is not null) {
                 var ret = Segment.Contiguous.ReadOnlySpan;
                 return ret.Slice((int)(columnIndex * RowCount), (int)RowCount);
@@ -333,23 +349,24 @@ namespace BrightData.LinearAlgebra
         public virtual (IMatrix<T> U, IVector<T> S, IMatrix<T> VT) Svd()
         {
             // For a matrix A, compute SVD: A = U * S * V^T using Jacobi eigenvalue decomposition on
-            // the better-conditioned Gram matrix (A^T A for wide/square, A A^T for tall), which yields
+            // the better-conditioned Gram matrix (A^T A for tall/square, A A^T for wide), which yields
             // the singular values and one set of singular vectors; the other is derived from A.
             
             if (RowCount == 0 || ColumnCount == 0)
                 throw new InvalidOperationException("Cannot compute SVD of empty matrix");
 
             uint eigenSize = Math.Min(RowCount, ColumnCount);
-            bool tall = RowCount < ColumnCount;
+            // rows < columns means the matrix is wider than it is tall.
+            bool wide = RowCount < ColumnCount;
             
             // Compute the better-conditioned Gram matrix, which is eigenSize x eigenSize in both cases,
             // using the vectorised (and parallel) GEMM path:
-            //   - wide/square (rows >= columns): G = A^T A (columns x columns); eigenvectors give V
-            //   - tall (rows < columns):         G = A A^T (rows x rows);    eigenvectors give U
-            // A^T A is rank-deficient for a tall matrix (rank <= rows < columns), which the Jacobi
-            // eigensolver does not handle reliably, so tall matrices use the full-rank A A^T instead.
+            //   - tall/square (rows >= columns): G = A^T A (columns x columns); eigenvectors give V
+            //   - wide (rows < columns):         G = A A^T (rows x rows);    eigenvectors give U
+            // A^T A is rank-deficient for a wide matrix (rank <= rows < columns), which the Jacobi
+            // eigensolver does not handle reliably, so wide matrices use the full-rank A A^T instead.
             IMatrix<T> gram;
-            if (tall) {
+            if (wide) {
                 using var aT = Transpose();
                 gram = Multiply(aT);
             } else {
@@ -391,33 +408,33 @@ namespace BrightData.LinearAlgebra
 
                     IVector<T> singularValuesVec = sortedSingularValues;
 
-                    if (tall) {
-                        // For a tall matrix the Gram matrix was A A^T, so sortedEigenVectors is U
+                    if (wide) {
+                        // For a wide matrix the Gram matrix was A A^T, so sortedEigenVectors is U
                         // (rows x eigenSize); recover V = A^T U S^-1 (columns x eigenSize) instead.
                         using var aTU = Transpose();
                         var avt = aTU.Multiply(sortedEigenVectors);
                         try {
-                            using var vTall = Lap.CreateMatrix(ColumnCount, eigenSize, false);
+                            using var vWide = Lap.CreateMatrix(ColumnCount, eigenSize, false);
                             for (uint i = 0; i < eigenSize; i++) {
                                 var sVal = singularValuesVec[i];
                                 if (Math<T>.IsZero(sVal)) {
                                     // Handle zero singular value
-                                    vTall.GetColumn(i).Clear();
+                                    vWide.GetColumn(i).Clear();
                                 } else {
                                     using var col = avt.GetColumn(i);
                                     col.ApplySpan(true, x => x.MultiplyInPlace(T.One / sVal));
-                                    col.CopyTo(vTall.GetColumn(i));
+                                    col.CopyTo(vWide.GetColumn(i));
                                 }
                             }
                             // U is the eigenvector matrix itself; VT = V^T
-                            return (sortedEigenVectors, singularValuesVec, vTall.Transpose());
+                            return (sortedEigenVectors, singularValuesVec, vWide.Transpose());
                         }
                         finally {
                             avt.Dispose();
                         }
                     }
 
-                    // Wide/square: the Gram matrix was A^T A, so sortedEigenVectors is V
+                    // Tall/square: the Gram matrix was A^T A, so sortedEigenVectors is V
                     // (columns x eigenSize); compute U = A V S^-1.
                     // First compute AV = A * V, then divide each column by corresponding singular value
                     IMatrix<T> vMatrix = sortedEigenVectors;
@@ -498,8 +515,11 @@ namespace BrightData.LinearAlgebra
                         }
                     }
                     
-                    // Check convergence
-                    if (maxVal < Epsilon)
+                    // Check convergence. Also stop when no off-diagonal element remains (maxVal == 0):
+                    // a diagonal matrix is already fully decomposed, and continuing would run a
+                    // degenerate rotation with the default p == q == 0 that corrupts the diagonal and
+                    // the eigenvector matrix while wasting iterations.
+                    if (maxVal < Epsilon || maxVal == T.Zero)
                         break;
                     
                     // Compute rotation angle

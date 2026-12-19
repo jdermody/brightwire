@@ -22,7 +22,9 @@ namespace BrightData.LinearAlgebra
         /// A scope of disposable objects
         /// </summary>
         protected readonly ConcurrentStack<ConcurrentDictionary<IDisposable, bool>> Scope = new();
-        bool _isPoppingScope = false;
+        // Volatile so the disposal flag set by InternalDispose (which may run on the finalizer thread)
+        // is reliably visible to RemoveFromScope calls made from other threads.
+        volatile bool _isPoppingScope = false;
 
         /// <summary>
         /// Constructor
@@ -146,7 +148,8 @@ namespace BrightData.LinearAlgebra
         /// <returns></returns>
         public virtual INumericSegment<T> CreateSegment(uint size, Func<uint /* index */, T> initializer)
         {
-            var ret = MemoryOwner<T>.Allocate((int)size, AllocationMode.Clear);
+            // The initializer writes every element, so there is no need to zero the buffer first.
+            var ret = MemoryOwner<T>.Allocate((int)size, AllocationMode.Default);
             var ptr = ret.Span;
             for (var i = 0; i < ptr.Length; i++)
                 ptr[i] = initializer((uint)i);
@@ -614,6 +617,9 @@ namespace BrightData.LinearAlgebra
         public ITensor3D<T> CreateTensor3D<TT>(Span<TT> matrices) 
             where TT : IReadOnlyMatrix<T>
         {
+            if (matrices.Length == 0)
+                throw new ArgumentException("At least one matrix is required", nameof(matrices));
+
             var first = matrices[0];
             var depth = (uint)matrices.Length;
             var rows = first.RowCount;
@@ -634,6 +640,7 @@ namespace BrightData.LinearAlgebra
             }
 
             if (!allSame) {
+                ret.Dispose();
                 throw new ArgumentException("Input matrices had different sizes");
             }
 
@@ -742,6 +749,9 @@ namespace BrightData.LinearAlgebra
         /// <exception cref="ArgumentException"></exception>
         public ITensor4D<T> CreateTensor4D<TT>(Span<TT> tensors) where TT : IHaveTensor3DDimensions, IHaveReadOnlyTensorSegment<T>
         {
+            if (tensors.Length == 0)
+                throw new ArgumentException("At least one 3D tensor is required", nameof(tensors));
+
             var first = tensors[0];
             var count = (uint)tensors.Length;
             var rows = first.RowCount;
@@ -762,8 +772,10 @@ namespace BrightData.LinearAlgebra
                 }
             }
 
-            if (!allSame)
+            if (!allSame) {
+                ret.Dispose();
                 throw new ArgumentException("Input tensors had different sizes");
+            }
             return ret;
         }
 
@@ -1180,7 +1192,8 @@ namespace BrightData.LinearAlgebra
         public virtual INumericSegment<T> Softmax(IReadOnlyNumericSegment<T> tensor) => tensor.ApplyReadOnlySpan(x => x.Softmax()).ToSegment();
 
         /// <summary>
-        /// Creates a new tensor that contains the derivative of the softmax function applied to each element in this tensor
+        /// Creates a new matrix containing the Jacobian of the softmax function, assuming the supplied tensor
+        /// holds softmax output values S. The element at [i, j] is S_i * (1 - S_i) when i == j and -S_i * S_j otherwise.
         /// </summary>
         /// <param name="tensor"></param>
         /// <returns></returns>
@@ -1231,7 +1244,7 @@ namespace BrightData.LinearAlgebra
         /// <param name="vectors">First set of vectors</param>
         /// <param name="compareTo">Second set of vectors</param>
         /// <param name="distanceMetric">Distance metric</param>
-        /// <returns>Matrix with the rows corresponding to the first set and columns corresponding to the second set and each element containing the distance</returns>
+        /// <returns>Matrix with the rows corresponding to the second set (compareTo) and columns corresponding to the first set (vectors); element [row, column] holds the distance between compareTo[row] and vectors[column]</returns>
         public virtual IMatrix<T> FindDistances(IReadOnlyList<IReadOnlyNumericSegment<T>> vectors, IReadOnlyList<IReadOnlyNumericSegment<T>> compareTo, DistanceMetric distanceMetric)
         {
             var rows = (uint)compareTo.Count;

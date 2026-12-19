@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 
 namespace BrightData.LinearAlgebra.Segments
 {
@@ -26,18 +27,38 @@ namespace BrightData.LinearAlgebra.Segments
             Size = length;
         }
 
+        /// <summary>
+        /// Number of references this wrapper has acquired from the underlying segment through
+        /// <see cref="ReadOnlyTensorSegmentWrapper{T}.AddRef"/> that have not yet been released.
+        /// Tracked so that <see cref="ReadOnlyTensorSegmentWrapper{T}.Dispose"/> can clean up any
+        /// references the wrapper itself acquired, without affecting references held by callers.
+        /// </summary>
+        int _acquiredRefs;
+
         /// <inheritdoc />
         public void Dispose()
         {
             GC.SuppressFinalize(this);
-            // nop - calling dispose here implies that no reference was made of the underlying segment
+            // Release only the references this wrapper acquired through AddRef (callers that
+            // manually Release() every AddRef() leave _acquiredRefs at zero, making this a no-op).
+            var held = Interlocked.Exchange(ref _acquiredRefs, 0);
+            for (var i = 0; i < held; i++)
+                UnderlyingSegment.Release();
         }
 
         /// <inheritdoc />
-        public int AddRef() => UnderlyingSegment.AddRef();
+        public int AddRef()
+        {
+            Interlocked.Increment(ref _acquiredRefs);
+            return UnderlyingSegment.AddRef();
+        }
 
         /// <inheritdoc />
-        public int Release() => UnderlyingSegment.Release();
+        public int Release()
+        {
+            Interlocked.Decrement(ref _acquiredRefs);
+            return UnderlyingSegment.Release();
+        }
 
         /// <inheritdoc />
         public bool IsValid => UnderlyingSegment.IsValid;
@@ -46,7 +67,7 @@ namespace BrightData.LinearAlgebra.Segments
         public uint Size { get; }
 
         /// <inheritdoc />
-        public string SegmentType => "segment wrapper";
+        public string SegmentType => Consts.SegmentWrapperBased;
 
         /// <summary>
         /// The segment that was wrapped by this tensor segment
@@ -104,9 +125,10 @@ namespace BrightData.LinearAlgebra.Segments
                 }
             }
 
-            using var tempBuffer = SpanOwner<T>.Allocate((int)(Size - sourceOffset));
+            var count = Size - sourceOffset;
+            using var tempBuffer = SpanOwner<T>.Allocate((int)count);
             var span = tempBuffer.Span;
-            for (var i = 0; i < Size; i++)
+            for (var i = 0; i < count; i++)
                 span[i] = this[i + sourceOffset];
             segment.CopyFrom(span, targetOffset);
         }
@@ -144,8 +166,8 @@ namespace BrightData.LinearAlgebra.Segments
         /// <inheritdoc />
         public override string ToString()
         {
-            var preview = string.Join("|", Values.Take(8));
-            if (Size > 8)
+            var preview = string.Join("|", Values.Take(Consts.DefaultPreviewSize));
+            if (Size > Consts.DefaultPreviewSize)
                 preview += "|...";
             return $"{SegmentType} [{Offset}, {Stride}] ({Size}): {preview}";
         }

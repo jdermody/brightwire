@@ -27,8 +27,8 @@ namespace BrightWire.ExecutionGraph.Action
                 if (target == null)
                     context.LearningContext.DeferBackpropagation(null, context.Backpropagate);
                 else {
-                    var gradient = context.LearningContext.ErrorMetric.CalculateGradient(input.GetMatrix(), target);
-                    context.LearningContext.DeferBackpropagation(input.ReplaceWith(gradient), context.Backpropagate);
+                    var errorSignal = context.LearningContext.ErrorMetric.CalculateErrorSignal(input.GetMatrix(), target);
+                    context.LearningContext.DeferBackpropagation(input.ReplaceWith(errorSignal), context.Backpropagate);
                 }
             }
             return input;

@@ -19,8 +19,10 @@ namespace ExampleCode.DataTableTrainers
             var graph = Training.Context.CreateGraphFactory();
             var trainingData = await graph.CreateDataSource(Training);
 
-            // one hot encoding uses the index of the output vector's maximum value as the classification label
-            var errorMetric = graph.ErrorMetric.OneHotEncoding;
+            // the network ends with a softmax activation, so train with the categorical (softmax) cross
+            // entropy loss; accuracy is still reported via the one hot encoding metric below
+            var errorMetric = graph.ErrorMetric.CreateCategoricalCrossEntropy(trainingData.GetOutputSizeOrThrow());
+            var accuracyMetric = graph.ErrorMetric.OneHotEncoding;
 
             // configure the network properties
             graph.CurrentPropertySet
@@ -50,7 +52,7 @@ namespace ExampleCode.DataTableTrainers
             // export the final model and execute it on the training set
             var executionEngine = graph.CreateExecutionEngine(bestGraph ?? engine.Graph);
             var output = await executionEngine.Execute(testData).ToListAsync();
-            Console.WriteLine($"Final accuracy: {output.Average(o => o.CalculateError(errorMetric)):P2}");
+            Console.WriteLine($"Final accuracy: {output.Average(o => o.CalculateError(accuracyMetric)):P2}");
 
             return bestGraph;
         }

@@ -1,3 +1,4 @@
+﻿using System;
 using System.Numerics;
 
 namespace BrightData.LinearAlgebra.CostFunctions
@@ -17,6 +18,9 @@ namespace BrightData.LinearAlgebra.CostFunctions
         /// <returns>Hinge loss value</returns>
         public T Cost(IReadOnlyNumericSegment<T> predicted, IReadOnlyNumericSegment<T> expected)
         {
+            if (predicted.Size != expected.Size)
+                throw new ArgumentException("Predicted and expected segments must have the same size");
+
             // Calculate margin: y * f(x) where y is expected and f(x) is prediction
             using var margin = lap.PointwiseMultiply(expected, predicted);
             
@@ -30,26 +34,33 @@ namespace BrightData.LinearAlgebra.CostFunctions
         }
 
         /// <summary>
-        /// Calculates the gradient of hinge loss with respect to predicted values.
+        /// Calculates the gradient of hinge loss with respect to predicted values, returned as a
+        /// per-element error signal: the expected label where the margin is below 1 (the prediction
+        /// is not confidently correct) and zero elsewhere, pointing in the direction that reduces
+        /// the cost.
         /// </summary>
         /// <param name="predicted">Predicted values (typically -1 or 1 for binary classification)</param>
         /// <param name="expected">Expected labels (-1 or 1 for binary classification)</param>
         /// <returns>Gradient vector</returns>
         public IReadOnlyNumericSegment<T> Gradient(IReadOnlyNumericSegment<T> predicted, IReadOnlyNumericSegment<T> expected)
         {
+            if (predicted.Size != expected.Size)
+                throw new ArgumentException("Predicted and expected segments must have the same size");
+
             // Calculate margin: y * f(x) where y is expected and f(x) is prediction
             using var margin = lap.PointwiseMultiply(expected, predicted);
             
-            // For hinge loss gradient calculation with respect to predictions:
-            // if (margin >= 1), then gradient = 0
-            // else if (margin < 1), then gradient = -y where y is expected label
+            // Hinge loss error signal (matching the MSE/cross-entropy convention: adding the signal
+            // to the predictions reduces the cost):
+            // if (margin >= 1), the prediction already meets the margin, so the signal = 0
+            // else if (margin < 1), the signal = +y, pushing the prediction towards the expected label
 
             return margin.MapParallel((index, marginValue) => {
                 var expectedValue = expected[index];
                 if (marginValue >= T.One)
                     return T.Zero;
                 else
-                    return -expectedValue; // Negative of expected value for gradient computation
+                    return expectedValue; // Expected label for samples that have not yet met the margin
             });
         }
     }

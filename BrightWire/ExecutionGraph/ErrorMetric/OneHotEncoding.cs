@@ -7,8 +7,10 @@ namespace BrightWire.ExecutionGraph.ErrorMetric
     /// </summary>
     internal class OneHotEncoding : IErrorMetric
     {
-        public IMatrix<float> CalculateGradient(IMatrix<float> output, IMatrix<float> targetOutput)
+        public IMatrix<float> CalculateErrorSignal(IMatrix<float> output, IMatrix<float> targetOutput)
         {
+            // This is an evaluation metric rather than a differentiable loss: the signal below is a
+            // proxy used to drive training, not the gradient of the metric itself
             return targetOutput.Subtract(output);
         }
 

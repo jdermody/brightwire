@@ -3,7 +3,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using BrightData.LinearAlgebra.ReadOnlyTensorValueSemantics;
 using BrightData.LinearAlgebra.Segments;
 using CommunityToolkit.HighPerformance;
 using CommunityToolkit.HighPerformance.Buffers;
@@ -16,7 +15,8 @@ namespace BrightData.LinearAlgebra.ReadOnly
     public class ReadOnlyVector<T> : ReadOnlyTensorBase<T, IReadOnlyVector<T>>, IReadOnlyVector<T>, IEquatable<ReadOnlyVector<T>> 
         where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
     {
-        readonly ReadOnlyValueSemantics<ReadOnlyVector<T>, T> _valueSemantics;
+        readonly ReadOnlyTensorValueSemantics<T, ReadOnlyVector<T>> _valueSemantics;
+        static readonly Func<ReadOnlyVector<T>, (uint, uint, uint, uint)> ShapeKey = v => (v.Size, 0u, 0u, 0u);
 
         /// <summary>
         /// Creates a vector from memory
@@ -25,7 +25,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
         [OverloadResolutionPriority(1)]
         public ReadOnlyVector(ReadOnlyMemory<T> data) : base(new ReadOnlyTensorSegment<T>(data))
         {
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
         }
 
         /// <summary>
@@ -34,13 +34,13 @@ namespace BrightData.LinearAlgebra.ReadOnly
         /// <param name="data"></param>
         public ReadOnlyVector(ReadOnlySpan<T> data) : base(new ReadOnlyTensorSegment<T>(data.ToArray()))
         {
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
         }
 
         /// <summary>
-        /// Creates a vector from bytes
+        /// Creates a vector from bytes in the byte span serialisation format - raw values with no dimension header (produced by <see cref="DataAsBytes"/>)
         /// </summary>
-        /// <param name="data"></param>
+        /// <param name="data">Byte span containing the raw vector values</param>
         public ReadOnlyVector(ReadOnlySpan<byte> data) : this(data.Cast<byte, T>().ToArray())
         {
         }
@@ -68,7 +68,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
         /// <param name="segment"></param>
         public ReadOnlyVector(IReadOnlyNumericSegment<T> segment) : base(segment)
         {
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
         }
 
         /// <inheritdoc />
@@ -87,7 +87,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
             var size = reader.ReadUInt32();
             var data = reader.BaseStream.ReadArray<T>(size);
             ReadOnlySegment = new ReadOnlyTensorSegment<T>(data);
-            Unsafe.AsRef(in _valueSemantics) = new(this);
+            Unsafe.AsRef(in _valueSemantics) = new(this, ShapeKey);
         }
 
         /// <inheritdoc />
@@ -109,13 +109,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public override int GetHashCode() => _valueSemantics.GetHashCode();
 
         /// <inheritdoc />
-        public override string ToString()
-        {
-            var preview = String.Join("|", ReadOnlySegment.Values.Take(Consts.DefaultPreviewSize));
-            if (Size > Consts.DefaultPreviewSize)
-                preview += "|...";
-            return $"Read Only Vector ({Size}): {preview}";
-        }
+        public override string ToString() => $"Read Only Vector ({Size}): {CreateValuePreview()}";
 
         /// <inheritdoc />
         public override ReadOnlySpan<byte> DataAsBytes => ReadOnlySegment.AsBytes();

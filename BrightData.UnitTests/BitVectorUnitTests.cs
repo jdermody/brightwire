@@ -122,5 +122,46 @@ namespace BrightData.UnitTests
             var distance = v1.HammingDistance(v2);
             distance.Should().Be(2);
         }
+
+        [Fact]
+        public void IndexerBounds()
+        {
+            var v = new BitVector(8);
+            // Bit-level bounds: indices at or beyond Size must throw, including the
+            // word-boundary case (index == Size) that the old word-level check allowed.
+            Assert.Throws<ArgumentException>(() => { _ = v[8]; });
+            Assert.Throws<ArgumentException>(() => { _ = v[-1]; });
+            Assert.Throws<ArgumentException>(() => { _ = v[64]; });
+            // In-range indices still work, including the last valid bit.
+            v[7] = true;
+            v[7].Should().BeTrue();
+            v[0].Should().BeFalse();
+        }
+
+        [Fact]
+        public void SetBitsRejectsInvalidRanges()
+        {
+            var v = new BitVector(8);
+            // Reversed range
+            Assert.Throws<ArgumentException>(() => v.SetBits(5..2));
+            // End beyond the vector
+            Assert.Throws<ArgumentException>(() => v.SetBits(2..9));
+            // Start beyond the vector
+            Assert.Throws<ArgumentException>(() => v.SetBits(9..10));
+            // Valid range still applies
+            v.SetBits(2..6);
+            for (var i = 2; i < 6; i++)
+                v[i].Should().BeTrue();
+        }
+
+        [Fact]
+        public void ReadOnlyBitVectorIndexerBounds()
+        {
+            // ReadOnlyBitVector is a ref struct and cannot be captured by a lambda, so
+            // each assertion constructs one inline.
+            Assert.Throws<ArgumentException>(() => { _ = new ReadOnlyBitVector(new ulong[1], 8)[8]; });
+            Assert.Throws<ArgumentException>(() => { _ = new ReadOnlyBitVector(new ulong[1], 8)[-1]; });
+            Assert.Throws<ArgumentException>(() => { _ = new ReadOnlyBitVector(new ulong[1], 8)[64]; });
+        }
     }
 }

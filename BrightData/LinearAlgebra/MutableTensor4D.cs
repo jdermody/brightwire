@@ -33,6 +33,10 @@ namespace BrightData.LinearAlgebra
             MatrixSize = RowCount * ColumnCount;
             TensorSize = MatrixSize * Depth;
             TotalSize = TensorSize * Count;
+#if DEBUG
+            if (data.Size != TotalSize)
+                throw new ArgumentException("Sizes do not align");
+#endif
         }
         
         /// <inheritdoc />

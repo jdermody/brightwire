@@ -33,10 +33,10 @@ namespace BrightData.Types
         {
             get
             {
+                if ((uint)bitIndex >= Size)
+                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
                 var mask = 1UL << bitIndex;
                 var index = bitIndex / BitVector.NumBitsPerItem;
-                if (index < 0 || index > Size)
-                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
                 return (Data[index] & mask) == mask;
             }
         }

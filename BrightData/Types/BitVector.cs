@@ -69,18 +69,18 @@ namespace BrightData.Types
         {
             get
             {
+                if ((uint)bitIndex >= Size)
+                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
                 var mask = 1UL << bitIndex;
                 var index = bitIndex / NumBitsPerItem;
-                if (index < 0 || index > Size)
-                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
                 return (Data.Span[index] & mask) == mask;
             }
             set
             {
+                if ((uint)bitIndex >= Size)
+                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
                 var mask = 1UL << bitIndex;
                 var index = bitIndex / NumBitsPerItem;
-                if (index < 0 || index > Size)
-                    throw new ArgumentException("Bit index out of bounds", nameof(bitIndex));
 
                 var span = Data.Span;
                 while (true) {
@@ -116,7 +116,7 @@ namespace BrightData.Types
             var end = range.End.GetOffset((int)Size);
             
             // Handle negative ranges properly
-            if (start < 0 || end < 0 || start >= Size || end > Size)
+            if (start < 0 || end < 0 || end < start || start >= Size || end > Size)
                 throw new ArgumentException("Invalid range", nameof(range));
                 
             var keys = Enumerable.Range(start, end-start)

@@ -588,7 +588,7 @@ namespace BrightData
         }
 
         /// <summary>
-        /// Creates MSE cost function
+        /// Creates a half mean squared error cost function (0.5 * mean((expected - predicted)^2))
         /// </summary>
         /// <param name="lap"></param>
         /// <typeparam name="T"></typeparam>
@@ -634,6 +634,31 @@ namespace BrightData
             where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
         {
             return new HuberLossCostFunction<T>(lap, delta);
+        }
+
+        /// <summary>
+        /// Creates a mean absolute error (L1) cost function
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="lap"></param>
+        /// <returns></returns>
+        public static ICostFunction<T> CreateMeanAbsoluteErrorCostFunction<T>(this LinearAlgebraProvider<T> lap)
+            where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
+        {
+            return new MeanAbsoluteErrorCostFunction<T>(lap);
+        }
+
+        /// <summary>
+        /// Creates a categorical (softmax) cross entropy cost function for multi-class classification
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="lap"></param>
+        /// <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+        /// <returns></returns>
+        public static ICostFunction<T> CreateCategoricalCrossEntropyCostFunction<T>(this LinearAlgebraProvider<T> lap, uint numClasses)
+            where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
+        {
+            return new CategoricalCrossEntropyCostFunction<T>(lap, numClasses);
         }
 
         /// <summary>

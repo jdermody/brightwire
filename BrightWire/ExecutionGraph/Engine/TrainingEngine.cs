@@ -165,18 +165,26 @@ namespace BrightWire.ExecutionGraph.Engine
             var errorMetric = LearningContext.ErrorMetric;
             var testError = testResults.Any() ? testResults.Average(o => o.CalculateError(errorMetric)) : 0;
 
-            bool flag = true, isPercentage = errorMetric.DisplayAsPercentage;
+            // A NaN error means the network has degenerated (e.g. through overflow): the loss
+            // functions deliberately propagate NaNs rather than sanitising them, so this is the
+            // detection point. Comparisons involving NaN are always false, so the improvement
+            // logic below is skipped for NaN and the error history is left untouched.
+            bool isNaN = float.IsNaN(testError);
+
+            bool flag = !isNaN, isPercentage = errorMetric.DisplayAsPercentage;
             float? testErrorDelta = null;
-            if (_lastTestError.HasValue) {
-                testErrorDelta = testError - _lastTestError.Value;
-                if (isPercentage && _lastTestError.Value > testError)
-                    flag = false;
-                else if (!isPercentage && _lastTestError.Value < testError)
-                    flag = false;
-                else
+            if (!isNaN) {
+                if (_lastTestError.HasValue) {
+                    testErrorDelta = testError - _lastTestError.Value;
+                    if (isPercentage && _lastTestError.Value > testError)
+                        flag = false;
+                    else if (!isPercentage && _lastTestError.Value < testError)
+                        flag = false;
+                    else
+                        _lastTestError = testError;
+                } else
                     _lastTestError = testError;
-            } else
-                _lastTestError = testError;
+            }
 
             var msg = new StringBuilder();
             values?.Invoke(testError, isPercentage, flag);
@@ -184,6 +192,8 @@ namespace BrightWire.ExecutionGraph.Engine
                 msg.Append(Write("\rInitial ", testError, isPercentage));
             else {
                 var testScore = Write("", testError, isPercentage);
+                if (isNaN)
+                    testScore += " (NaN - network degenerated? check the learning rate and data)";
                 if (testErrorDelta.HasValue)
                     testScore += $" [{testErrorDelta.Value:N4}]";
 

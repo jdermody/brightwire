@@ -30,7 +30,10 @@ namespace BrightData.LinearAlgebra
             get => [Size];
             protected set
             {
-                if (value.Length != 1 && value[0] != Size)
+                // A vector shape is a single element equal to the current size. Both conditions must
+                // hold, so an invalid shape is rejected with `||` (the previous `&&` silently accepted
+                // mismatched lengths/values and threw IndexOutOfRangeException on an empty shape).
+                if (value.Length != 1 || value[0] != Size)
                     throw new ArgumentException("Unexpected shape");
             }
         }

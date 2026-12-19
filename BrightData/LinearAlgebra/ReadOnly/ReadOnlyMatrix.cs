@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
-using BrightData.LinearAlgebra.ReadOnlyTensorValueSemantics;
 using BrightData.LinearAlgebra.Segments;
 using CommunityToolkit.HighPerformance;
 using CommunityToolkit.HighPerformance.Buffers;
@@ -14,21 +13,23 @@ namespace BrightData.LinearAlgebra.ReadOnly
     /// <summary>
     /// Read only matrix
     /// </summary>
-    public class ReadOnlyMatrix<T> : ReadOnlyTensorBase<T, IReadOnlyMatrix<T>>, IReadOnlyMatrix<T>, IEquatable<ReadOnlyMatrix<T>>, IHaveReadOnlyContiguousMemory<T>, IHaveDataAsReadOnlyByteSpan
+    public class ReadOnlyMatrix<T> : ReadOnlyTensorBase<T, IReadOnlyMatrix<T>>, IReadOnlyMatrix<T>, IEquatable<ReadOnlyMatrix<T>>
         where T: unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
     {
         const int HeaderSize = 8;
-        readonly ReadOnlyMatrixValueSemantics<T, ReadOnlyMatrix<T>> _valueSemantics;
+        readonly ReadOnlyTensorValueSemantics<T, ReadOnlyMatrix<T>> _valueSemantics;
+        static readonly Func<ReadOnlyMatrix<T>, (uint, uint, uint, uint)> ShapeKey = m => (m.RowCount, m.ColumnCount, 0u, 0u);
 
         ReadOnlyMatrix(ReadOnlyMemory<T> data) : base(new ReadOnlyTensorSegment<T>(data))
         {
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
         }
 
         /// <summary>
-        /// Creates a matrix from bytes
+        /// Creates a matrix from bytes in the byte span serialisation format:
+        /// [uint: column count][uint: row count][bytes: raw values] (produced by <see cref="DataAsBytes"/>)
         /// </summary>
-        /// <param name="data"></param>
+        /// <param name="data">Byte span containing the header followed by the matrix values</param>
         public ReadOnlyMatrix(ReadOnlySpan<byte> data) : this(data[HeaderSize..].Cast<byte, T>().ToArray())
         {
             ColumnCount = BinaryPrimitives.ReadUInt32LittleEndian(data);
@@ -65,32 +66,30 @@ namespace BrightData.LinearAlgebra.ReadOnly
         /// </summary>
         /// <param name="rows"></param>
         /// <param name="columns"></param>
-        /// <param name="initializer"></param>
-        public unsafe ReadOnlyMatrix(uint rows, uint columns, Func<uint, uint, T> initializer) : this(ReadOnlyMemory<T>.Empty)
+        /// <param name="initializer">Callback that receives the row and column index of each value</param>
+        public ReadOnlyMatrix(uint rows, uint columns, Func<uint, uint, T> initializer) : this(ReadOnlyMemory<T>.Empty)
         {
             RowCount = rows;
             ColumnCount = columns;
             var data = new T[rows * columns];
-            fixed (T* ptr = data) {
-                var p = ptr;
-                for (uint i = 0, len = (uint)data.Length; i < len; i++)
-                    *p++ = initializer(i % rows, i / rows);
-            }
+            var ptr = data.AsSpan();
+            for (uint i = 0, len = (uint)ptr.Length; i < len; i++)
+                ptr[(int)i] = initializer(i % rows, i / rows);
             ReadOnlySegment = new ReadOnlyTensorSegment<T>(data);
         }
 
         /// <summary>
-        /// 
+        /// Creates a matrix from a segment
         /// </summary>
-        /// <param name="segment"></param>
-        /// <param name="rowCount"></param>
-        /// <param name="columnCount"></param>
-        /// <exception cref="ArgumentNullException"></exception>
+        /// <param name="segment">Segment containing the matrix values</param>
+        /// <param name="rowCount">Number of rows</param>
+        /// <param name="columnCount">Number of columns</param>
+        /// <exception cref="ArgumentException">Thrown when rows * columns does not equal the segment size</exception>
         public ReadOnlyMatrix(IReadOnlyNumericSegment<T> segment, uint rowCount, uint columnCount) : base(segment)
         {
             RowCount = rowCount;
             ColumnCount = columnCount;
-            _valueSemantics = new(this);
+            _valueSemantics = new(this, ShapeKey);
             if (ColumnCount * RowCount != ReadOnlySegment.Size)
                 throw new ArgumentException($"Expected rows ({RowCount}) * columns ({ColumnCount}) to equal input size ({ReadOnlySegment.Size})");
         }
@@ -113,23 +112,8 @@ namespace BrightData.LinearAlgebra.ReadOnly
             ColumnCount = reader.ReadUInt32();
             RowCount = reader.ReadUInt32();
             ReadOnlySegment = new ReadOnlyTensorSegment<T>(reader.BaseStream.ReadArray<T>(ColumnCount * RowCount));
-            Unsafe.AsRef(in _valueSemantics) = new(this);
+            Unsafe.AsRef(in _valueSemantics) = new(this, ShapeKey);
         }
-
-        /// <inheritdoc />
-        public ReadOnlySpan<T> ReadOnlySpan
-        {
-            get
-            {
-                var contiguous = ReadOnlySegment.Contiguous;
-                if (contiguous is not null)
-                    return contiguous.ReadOnlySpan;
-                return ReadOnlySegment.ToNewArray();
-            }
-        }
-
-        /// <inheritdoc />
-        public ReadOnlyMemory<T> ContiguousMemory => ReadOnlySegment.GetMemory();
 
         /// <inheritdoc />
         public uint RowCount { get; private set; }
@@ -183,26 +167,13 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public override int GetHashCode() => _valueSemantics.GetHashCode();
 
         /// <inheritdoc />
-        public override string ToString()
-        {
-            var preview = String.Join("|", ReadOnlySegment.Values.Take(Consts.DefaultPreviewSize));
-            if (Size > Consts.DefaultPreviewSize)
-                preview += "|...";
-            return $"Read Only Matrix (Rows: {RowCount}, Columns: {ColumnCount}) {preview}";
-        }
+        public override string ToString() => $"Read Only Matrix (Rows: {RowCount}, Columns: {ColumnCount}) {CreateValuePreview()}";
 
         /// <inheritdoc />
         public override ReadOnlySpan<byte> DataAsBytes => GetDataAsBytes(ReadOnlySegment, RowCount, ColumnCount);
 
         internal static ReadOnlySpan<byte> GetDataAsBytes(IReadOnlyNumericSegment<T> segment, uint rowCount, uint columnCount)
-        {
-            var buffer = segment.AsBytes();
-            var ret = new Span<byte>(new byte[buffer.Length + HeaderSize]);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret, columnCount);
-            BinaryPrimitives.WriteUInt32LittleEndian(ret[4..], rowCount);
-            buffer.CopyTo(ret[HeaderSize..]);
-            return ret;
-        }
+            => CreateDataWithHeader(segment, columnCount, rowCount);
 
         /// <inheritdoc />
         protected override ReadOnlyMatrix<T> Create(MemoryOwner<T> memory)

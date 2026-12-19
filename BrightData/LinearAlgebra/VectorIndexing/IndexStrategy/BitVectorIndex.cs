@@ -3,6 +3,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
+using System.Threading;
 using BrightData.Types;
 using CommunityToolkit.HighPerformance.Buffers;
 
@@ -13,12 +14,19 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
     /// Each vector is converted to a binary signature where a bit is set if the
     /// corresponding dimension is positive.
     /// </summary>
+    /// <remarks>
+    /// Thread safety: all access to the internal bit-vector buffer is guarded by a lock,
+    /// so <see cref="Add"/> and the query methods may be called concurrently, though
+    /// queries serialize against additions.
+    /// </remarks>
     /// <typeparam name="T">The numeric type of the vector elements.</typeparam>
     internal class BitVectorIndex<T>(IStoreVectors<T> storage) : IVectorIndex<T>
         where T : unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
     {
         readonly ArrayPoolBufferWriter<ulong> _indexStorage = new();
         readonly uint _bitVectorWords = BitVector.GetRequiredSize(storage.VectorSize);
+        readonly Lock _lock = new();
+        bool _disposed;
 
         /// <inheritdoc />
         public IStoreVectors<T> Storage { get; } = storage;
@@ -26,6 +34,9 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
         /// <inheritdoc />
         public void Dispose()
         {
+            if (_disposed)
+                return;
+            _disposed = true;
             Storage.Dispose();
             _indexStorage.Dispose();
         }
@@ -33,13 +44,24 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
         /// <inheritdoc />
         public uint Add(ReadOnlySpan<T> vector)
         {
-            if ((uint)vector.Length != Storage.VectorSize)
-                throw new ArgumentException($"Vector length must match storage.VectorSize ({Storage.VectorSize}).", nameof(vector));
+            ValidateVector(vector);
+
+            // Compute the bit signature first so a failure here cannot leave storage
+            // ahead of the index.
+            var bits = AsBits(vector);
 
             // Commit to storage first so index never gets ahead of storage.
-            var index = Storage.Add(vector);
-            _indexStorage.Write(AsBits(vector).AsSpan());
-            return index;
+            lock (_lock) {
+                var index = Storage.Add(vector);
+                _indexStorage.Write(bits.AsSpan());
+                return index;
+            }
+        }
+
+        void ValidateVector(ReadOnlySpan<T> vector)
+        {
+            if ((uint)vector.Length != Storage.VectorSize)
+                throw new ArgumentException($"Vector length must match storage.VectorSize ({Storage.VectorSize}).", nameof(vector));
         }
 
         /// <summary>
@@ -83,69 +105,86 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// Returns every vector in the set, ranked by Hamming distance between bit signatures
+        /// (nearest first). Ties are broken by index. This is an approximation of true vector
+        /// distance - only the sign of each dimension is used.
+        /// </remarks>
         public IEnumerable<uint> Rank(ReadOnlySpan<T> vector)
         {
-            if ((uint)vector.Length != Storage.VectorSize)
-                throw new ArgumentException($"Vector length must match storage.VectorSize ({Storage.VectorSize}).", nameof(vector));
+            ValidateVector(vector);
 
-            var len = Storage.Size;
-            var results = new uint[len];
-            var span = _indexStorage.WrittenSpan;
-            var comparison = AsBits(vector);
+            lock (_lock) {
+                var len = Storage.Size;
+                var results = new uint[len];
+                var span = _indexStorage.WrittenSpan;
+                var comparison = AsBits(vector);
 
-            for (var i = 0U; i < len; i++)
-            {
-                var existingSpan = span.Slice((int)(i * _bitVectorWords), (int)_bitVectorWords);
-                results[i] = HammingDistance(existingSpan, comparison.AsSpan());
+                for (var i = 0U; i < len; i++)
+                {
+                    var existingSpan = span.Slice((int)(i * _bitVectorWords), (int)_bitVectorWords);
+                    results[i] = HammingDistance(existingSpan, comparison.AsSpan());
+                }
+
+                return results
+                    .Select((x, i) => (Distance: x, Index: (uint)i))
+                    .OrderBy(x => x.Distance)
+                    .Select(x => x.Index)
+                    .ToArray()
+                ;
             }
-
-            return results
-                .Select((x, i) => (Distance: x, Index: (uint)i))
-                .OrderBy(x => x.Distance)
-                .Select(x => x.Index)
-            ;
         }
 
         /// <inheritdoc />
+        /// <remarks>
+        /// Returns one index per input vector: the index of the vector in the set whose bit
+        /// signature has the smallest Hamming distance to the input's signature. Throws
+        /// <see cref="InvalidOperationException"/> when the set is empty.
+        /// </remarks>
         public uint[] Closest(ReadOnlyMemory<T>[] vectors)
         {
             if (vectors.Length == 0)
                 return Array.Empty<uint>();
 
-            var len = Storage.Size;
-            if (len == 0)
-                throw new InvalidOperationException("Index is empty.");
+            foreach (var vector in vectors)
+                ValidateVector(vector.Span);
 
-            var results = new uint[vectors.Length];
-            var span = _indexStorage.WrittenSpan;
+            lock (_lock) {
+                var len = Storage.Size;
+                if (len == 0)
+                    throw new InvalidOperationException("Index is empty.");
 
-            // Reusable buffer for the query bit vector to avoid per-query allocations.
-            var bits = new ulong[_bitVectorWords];
+                var results = new uint[vectors.Length];
+                var span = _indexStorage.WrittenSpan;
 
-            for (var idx = 0; idx < vectors.Length; idx++)
-            {
-                // Convert query vector to bit representation.
-                AsBitsInto(vectors[idx].Span, bits);
+                // Reusable buffer for the query bit vector to avoid per-query allocations.
+                var bits = new ulong[_bitVectorWords];
 
-                var bestIndex = 0U;
-                var bestDistance = uint.MaxValue;
-
-                for (var i = 0U; i < len; i++)
+                for (var idx = 0; idx < vectors.Length; idx++)
                 {
-                    var existingSpan = span.Slice((int)(i * _bitVectorWords), (int)_bitVectorWords);
-                    var distance = HammingDistance(existingSpan, bits);
+                    // Convert query vector to bit representation.
+                    AsBitsInto(vectors[idx].Span, bits);
 
-                    if (distance < bestDistance)
+                    var bestIndex = 0U;
+                    var bestDistance = uint.MaxValue;
+
+                    for (var i = 0U; i < len; i++)
                     {
-                        bestDistance = (uint)distance;
-                        bestIndex = i;
+                        var existingSpan = span.Slice((int)(i * _bitVectorWords), (int)_bitVectorWords);
+                        var distance = HammingDistance(existingSpan, bits);
+
+                        if (distance < bestDistance)
+                        {
+                            bestDistance = distance;
+                            bestIndex = i;
+                        }
                     }
+
+                    results[idx] = bestIndex;
                 }
 
-                results[idx] = bestIndex;
+                return results;
             }
-
-            return results;
         }
 
         /// <summary>

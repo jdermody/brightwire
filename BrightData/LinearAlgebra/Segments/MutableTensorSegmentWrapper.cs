@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Linq;
 using System.Numerics;
 
 namespace BrightData.LinearAlgebra.Segments
@@ -22,8 +21,14 @@ namespace BrightData.LinearAlgebra.Segments
         }
 
         /// <summary>
-        /// The segment that was wrapped by this tensor segment
+        /// The segment that was wrapped by this tensor segment, exposed with write access.
         /// </summary>
+        /// <remarks>
+        /// This deliberately hides the base <see cref="ReadOnlyTensorSegmentWrapper{T}.UnderlyingSegment"/>
+        /// (typed <see cref="IReadOnlyNumericSegment{T}"/>) with a mutable <see cref="INumericSegment{T}"/>
+        /// view of the <i>same</i> object, so that the indexers, <c>CopyFrom</c> and <c>GetUnderlyingArray</c>
+        /// below can write through it. Both properties always refer to the identical underlying segment.
+        /// </remarks>
         public new INumericSegment<T> UnderlyingSegment { get; }
 
         /// <inheritdoc cref="INumericSegment{T}" />
@@ -83,16 +88,9 @@ namespace BrightData.LinearAlgebra.Segments
         public (T[]? Array, uint Offset, uint Stride) GetUnderlyingArray()
         {
             var (array, offset, stride) = UnderlyingSegment.GetUnderlyingArray();
-            return (array, offset + Offset, stride + Stride);
-        }
-
-        /// <inheritdoc />
-        public override string ToString()
-        {
-            var preview = string.Join("|", Values.Take(8));
-            if (Size > 8)
-                preview += "|...";
-            return $"{SegmentType} [{Offset}, {Stride}] ({Size}): {preview}";
+            // Compose this wrapper's offset/stride with the underlying array's: element k of this
+            // wrapper maps to array[(offset + Offset * stride) + k * (stride * Stride)].
+            return (array, offset + Offset * stride, stride * Stride);
         }
     }
 }

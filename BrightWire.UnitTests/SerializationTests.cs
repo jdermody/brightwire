@@ -19,7 +19,7 @@ namespace BrightWire.UnitTests
                 return output.MaximumIndex() == targetOutput.MaximumIndex() ? 1 : 0;
             }
 
-            public IMatrix<float> CalculateGradient(IMatrix<float> output, IMatrix<float> targetOutput)
+            public IMatrix<float> CalculateErrorSignal(IMatrix<float> output, IMatrix<float> targetOutput)
             {
                 return targetOutput.Subtract(output);
             }

@@ -248,5 +248,17 @@ namespace BrightWire
             await engine.Test(testData);
             return bestGraph;
         }
+
+        /// <summary>
+        /// Calculates the corpus perplexity - the exponential of the mean cross entropy error - from a
+        /// sequence of execution results (e.g. from an execution engine). Use with a cross entropy based
+        /// metric such as graph.ErrorMetric.CrossEntropy or a categorical cross entropy metric. Note
+        /// that averaging per-sample perplexities instead yields the arithmetic mean, not this.
+        /// </summary>
+        /// <param name="results">The execution results</param>
+        /// <param name="crossEntropyMetric">The cross entropy based metric to calculate errors with</param>
+        /// <returns></returns>
+        public static float Perplexity(this IEnumerable<ExecutionResult> results, IErrorMetric crossEntropyMetric)
+            => MathF.Exp(results.Average(r => r.CalculateError(crossEntropyMetric)));
     }
 }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Numerics;
 using CommunityToolkit.HighPerformance.Buffers;
 
@@ -17,7 +18,22 @@ namespace BrightData.LinearAlgebra.Segments
             // nop
         }
 
-        public uint Size { get; } = size ?? (uint)data.Length;
+        public uint Size { get; } = ValidateSize(data, offset, size);
+
+        /// <summary>
+        /// Validates the offset/size against the underlying data length and returns the effective size.
+        /// When no size is supplied, the remaining length (data length minus the offset) is used.
+        /// </summary>
+        static uint ValidateSize(ReadOnlyMemory<T> data, uint offset, uint? size)
+        {
+            var length = (uint)data.Length;
+            if (offset > length)
+                throw new ArgumentOutOfRangeException(nameof(offset), $"Offset ({offset}) exceeds the data length ({length}).");
+            var result = size ?? (length - offset);
+            if (offset + result > length)
+                throw new ArgumentOutOfRangeException(nameof(size), $"Offset ({offset}) plus size ({result}) exceeds the data length ({length}).");
+            return result;
+        }
 
         public ReadOnlySpan<T> GetSpan(ref SpanOwner<T> temp, out bool wasTempUsed)
         {
@@ -67,5 +83,13 @@ namespace BrightData.LinearAlgebra.Segments
         public bool IsWrapper => false;
         public ReadOnlySpan<T> ReadOnlySpan => data.Span.Slice((int)offset, (int)Size);
         public ReadOnlyMemory<T> ContiguousMemory => data.Slice((int)offset, (int)Size);
+
+        public override string ToString()
+        {
+            var preview = string.Join("|", Values.Take(Consts.DefaultPreviewSize));
+            if (Size > Consts.DefaultPreviewSize)
+                preview += "|...";
+            return $"{SegmentType} ({Size}): {preview}";
+        }
     }
 }

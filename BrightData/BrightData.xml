@@ -5444,7 +5444,7 @@
         </member>
         <member name="M:BrightData.ExtensionMethods.CreateMeanSquaredErrorCostFunction``1(BrightData.LinearAlgebra.LinearAlgebraProvider{``0})">
             <summary>
-            Creates MSE cost function
+            Creates a half mean squared error cost function (0.5 * mean((expected - predicted)^2))
             </summary>
             <param name="lap"></param>
             <typeparam name="T"></typeparam>
@@ -5473,6 +5473,23 @@
             <typeparam name="T"></typeparam>
             <param name="lap"></param>
             <param name="delta">Delta parameter (default is 1.0)</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.CreateMeanAbsoluteErrorCostFunction``1(BrightData.LinearAlgebra.LinearAlgebraProvider{``0})">
+            <summary>
+            Creates a mean absolute error (L1) cost function
+            </summary>
+            <typeparam name="T"></typeparam>
+            <param name="lap"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.CreateCategoricalCrossEntropyCostFunction``1(BrightData.LinearAlgebra.LinearAlgebraProvider{``0},System.UInt32)">
+            <summary>
+            Creates a categorical (softmax) cross entropy cost function for multi-class classification
+            </summary>
+            <typeparam name="T"></typeparam>
+            <param name="lap"></param>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
             <returns></returns>
         </member>
         <member name="M:BrightData.ExtensionMethods.ToSparse(BrightData.IReadOnlyVector{System.Single})">
@@ -6042,12 +6059,14 @@
             <param name="segment"></param>
             <returns></returns>
         </member>
-        <member name="M:BrightData.ExtensionMethods.SoftmaxDerivative``1(System.ReadOnlySpan{``0},System.Int32)">
+        <member name="M:BrightData.ExtensionMethods.SoftmaxDerivative``1(System.ReadOnlySpan{``0})">
             <summary>
-            Creates a new tensor segment with softmax derivative applied to each value in this tensor segment
+            Computes the softmax derivative (Jacobian) of this span, assuming its values are softmax outputs:
+            element (x, y) of the Jacobian is xVal * (1 - xVal) when x == y, and -xVal * yVal otherwise.
+            The flattened Length x Length Jacobian (Length squared values) is returned as a buffer - reinterpret
+            it as a matrix when needed
             </summary>
             <param name="segment"></param>
-            <param name="rowCount"></param>
             <returns></returns>
         </member>
         <member name="M:BrightData.ExtensionMethods.CherryPickIndices``1(System.ReadOnlySpan{``0},System.ReadOnlySpan{System.UInt32})">
@@ -7024,12 +7043,14 @@
             <param name="segment"></param>
             <returns></returns>
         </member>
-        <member name="M:BrightData.ExtensionMethods.SoftmaxDerivative``1(BrightData.IReadOnlyNumericSegment{``0},System.Int32)">
+        <member name="M:BrightData.ExtensionMethods.SoftmaxDerivative``1(BrightData.IReadOnlyNumericSegment{``0})">
             <summary>
-            Creates a new tensor segment with softmax derivative applied to each value in this tensor segment
+            Computes the softmax derivative (Jacobian) of this segment, assuming its values are softmax outputs:
+            element (x, y) of the Jacobian is xVal * (1 - xVal) when x == y, and -xVal * yVal otherwise.
+            The returned segment holds the flattened Size x Size Jacobian (Size squared values) - dispose of it
+            when no longer needed
             </summary>
             <param name="segment"></param>
-            <param name="rowCount"></param>
             <returns></returns>
         </member>
         <member name="M:BrightData.ExtensionMethods.RoundInPlace``1(BrightData.INumericSegment{``0},``0,``0)">
@@ -10728,6 +10749,11 @@
             <param name="sourceOffset">Index within this segment to copy from</param>
             <param name="stride">Increment after each copy</param>
             <param name="count">Number of elements to copy</param>
+            <remarks>
+            Implementations that read directly from the backing memory (e.g. array-backed segments) do not bounds-check
+            <paramref name="sourceOffset"/> + (<paramref name="count"/> - 1) * <paramref name="stride"/> against the
+            segment size - callers must ensure the requested range is valid.
+            </remarks>
         </member>
         <member name="P:BrightData.IReadOnlyNumericSegment`1.Contiguous">
             <summary>
@@ -11108,11 +11134,15 @@
             </summary>
             <returns></returns>
         </member>
-        <member name="M:BrightData.IReadOnlyTensorType`2.SoftmaxDerivative(System.Int32)">
+        <member name="M:BrightData.IReadOnlyTensorType`2.SoftmaxJacobian">
             <summary>
-            Computes the softmax derivative of each value in this tensor
+            Computes the softmax derivative (Jacobian) of this tensor, assuming its values are softmax outputs:
+            element (x, y) of the Jacobian is xVal * (1 - xVal) when x == y, and -xVal * yVal otherwise.
+            The flattened Size x Size Jacobian (Size squared values) is returned as a read only segment so that
+            tensors with fixed dimensions (matrices, 3D and 4D tensors) are not constrained by their shape -
+            reinterpret it as a matrix with e.g. new ReadOnlyMatrix&lt;T&gt;(segment, (int)Size, (int)Size)
             </summary>
-            <returns></returns>
+            <returns>Read only segment containing the flattened Jacobian - dispose of it when no longer needed</returns>
         </member>
         <member name="M:BrightData.IReadOnlyTensorType`2.CherryPick(System.UInt32[])">
             <summary>
@@ -12259,10 +12289,14 @@
             <summary>
             Cost functions measure the difference between predicted vs expected outputs
             </summary>
+            <remarks>
+            The predicted and expected segments supplied to <see cref="M:BrightData.ICostFunction`1.Cost(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})"/> and <see cref="M:BrightData.ICostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})"/>
+            must have the same size.
+            </remarks>
         </member>
         <member name="M:BrightData.ICostFunction`1.Cost(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the cost between the predicated vs the expected values
+            Calculates the cost between the predicted vs the expected values
             </summary>
             <param name="predicted"></param>
             <param name="expected"></param>
@@ -12270,7 +12304,11 @@
         </member>
         <member name="M:BrightData.ICostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the gradient of the cost function between the predicted vs expected values
+            Calculates the gradient of the cost function between the predicted vs expected values.
+            The gradient is returned as a per-element error signal: it points in the direction that
+            reduces the cost, so predicted values should be adjusted by adding the gradient (rather
+            than subtracting it). The signal is not normalised by the segment size - batch scaling
+            is absorbed by the learning rate.
             </summary>
             <param name="predicted"></param>
             <param name="expected"></param>
@@ -12399,14 +12437,19 @@
             Returns a list of vector indices ranked by the distance between that vector and a comparison vector
             </summary>
             <param name="vector">Vector to compare</param>
-            <returns></returns>
+            <returns>Vector indices ordered from nearest to farthest. Note that approximate
+            indexing strategies (KNN search providers, HNSW) may return fewer indices than
+            the set contains - see the individual strategy documentation for result caps.</returns>
         </member>
         <member name="M:BrightData.IVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
             <summary>
             Returns the index of the closest vector in the set to each of the supplied vectors
             </summary>
-            <param name="vector">Vectors to compare</param>
-            <returns></returns>
+            <param name="vector">Vectors to compare. One result is returned per input vector.</param>
+            <returns>An array whose length equals the number of input vectors, where each
+            element is the index (in the set) of the vector closest to the corresponding input.
+            Returns an empty array when no input vectors are supplied.</returns>
+            <exception cref="T:System.InvalidOperationException">Thrown when the set is empty.</exception>
         </member>
         <member name="T:BrightData.ISupportKnnSearch`1">
             <summary>
@@ -12424,8 +12467,16 @@
         </member>
         <member name="T:BrightData.LinearAlgebra.Clustering.Hierarchical">
             <summary>
-            Hierarchical clustering
+            Hierarchical (agglomerative) clustering using centroid linkage: the closest pair of clusters is
+            repeatedly merged, where a cluster's position is the mean (centroid) of its members. Because clusters
+            are compared by their centroids, the merge order is not guaranteed to be monotonic (dendrogram
+            inversions are possible), and ties are broken by node order.
             </summary>
+            <remarks>
+            Pairwise centroid distances are cached so that merging only recomputes the merged node's distances
+            (O(n) per merge). This keeps the expensive distance calculations at O(n^2) overall, rather than the
+            O(n^3) of rescanning every pair on every merge. The trade-off is an O(n^2) distance matrix.
+            </remarks>
         </member>
         <member name="T:BrightData.LinearAlgebra.Clustering.KMeans">
             <summary>
@@ -12441,17 +12492,95 @@
             <param name="context"></param>
             <param name="maxIterations"></param>
         </member>
+        <member name="F:BrightData.LinearAlgebra.Clustering.KMeans.MaxSeedingAttempts">
+            <summary>
+            Maximum number of samples tried when picking each subsequent k-means++ centroid, guarding
+            the rejection loop against a degenerate distribution that repeatedly returns chosen vectors.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.Clustering.KMeans.AssignAndRefine(BrightData.IReadOnlyVector{System.Single}[],BrightData.LinearAlgebra.VectorIndexing.VectorSet{System.Single},System.UInt32[][],BrightData.IReadOnlyVector{System.Single}[],BrightData.DistanceMetric)">
+            <summary>
+            Assigns every vector to its nearest centroid and recomputes each centroid as the mean of the
+            vectors assigned to it. Returns true if any assignment changed (i.e. the algorithm has not yet
+            converged), false otherwise.
+            </summary>
+        </member>
         <member name="T:BrightData.LinearAlgebra.Clustering.NonNegativeMatrixFactorisation">
             <summary>
             Non-negative matrix factorisation based clustering
             https://en.wikipedia.org/wiki/Non-negative_matrix_factorization
             </summary>
+            <remarks>
+            The distance metric supplied to <see cref="M:BrightData.LinearAlgebra.Clustering.NonNegativeMatrixFactorisation.Cluster(BrightData.IReadOnlyVector{System.Single}[],System.UInt32,BrightData.DistanceMetric)"/> is not used: NMF clusters by factorising the
+            data matrix rather than by comparing vectors pairwise, so only non-negative input data is meaningful.
+            </remarks>
         </member>
         <member name="M:BrightData.LinearAlgebra.Clustering.NonNegativeMatrixFactorisation.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32,System.Single,BrightData.ICostFunction{System.Single})">
             <summary>
             Non-negative matrix factorisation based clustering
             https://en.wikipedia.org/wiki/Non-negative_matrix_factorization
             </summary>
+            <remarks>
+            The distance metric supplied to <see cref="M:BrightData.LinearAlgebra.Clustering.NonNegativeMatrixFactorisation.Cluster(BrightData.IReadOnlyVector{System.Single}[],System.UInt32,BrightData.DistanceMetric)"/> is not used: NMF clusters by factorising the
+            data matrix rather than by comparing vectors pairwise, so only non-negative input data is meaningful.
+            </remarks>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.Clustering.NonNegativeMatrixFactorisation.DenominatorEpsilon">
+            <summary>
+            Small value added to the denominators of the multiplicative update rules so that a factor that
+            collapses towards zero cannot produce a division by zero (which would yield infinities or NaNs
+            that then propagate through every subsequent iteration).
+            </summary>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.CostFunctions.CategoricalCrossEntropyCostFunction`1">
+            <summary>
+            Categorical (softmax) cross-entropy cost function for multi-class classification problems.
+            </summary>
+            <typeparam name="T">Numeric type (typically float or double)</typeparam>
+            <remarks>
+            Segments are flattened batches where each sample occupies numClasses consecutive values
+            (sample major, matching the column major layout of a numClasses x batchSize matrix).
+            The cost is the mean over samples of -sum(expected * log(predicted)); predictions are
+            clamped into [epsilon, 1] so that logarithms stay finite. The gradient is the per-element
+            error signal (expected - predicted), matching the softmax link convention used by the
+            other cost functions.
+            </remarks>
+            <param name="lap">Linear algebra provider</param>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.CategoricalCrossEntropyCostFunction`1.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{`0},System.UInt32)">
+            <summary>
+            Categorical (softmax) cross-entropy cost function for multi-class classification problems.
+            </summary>
+            <typeparam name="T">Numeric type (typically float or double)</typeparam>
+            <remarks>
+            Segments are flattened batches where each sample occupies numClasses consecutive values
+            (sample major, matching the column major layout of a numClasses x batchSize matrix).
+            The cost is the mean over samples of -sum(expected * log(predicted)); predictions are
+            clamped into [epsilon, 1] so that logarithms stay finite. The gradient is the per-element
+            error signal (expected - predicted), matching the softmax link convention used by the
+            other cost functions.
+            </remarks>
+            <param name="lap">Linear algebra provider</param>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.CategoricalCrossEntropyCostFunction`1.Cost(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Calculates the categorical cross-entropy loss between predicted distributions and expected values.
+            </summary>
+            <param name="predicted">Predicted probability distributions (flattened batch, numClasses values per sample)</param>
+            <param name="expected">Expected values (one-hot or soft distributions, same layout)</param>
+            <returns>Categorical cross-entropy loss value</returns>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.CategoricalCrossEntropyCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Calculates the gradient of categorical cross-entropy loss with respect to predicted values,
+            returned as a per-element error signal (expected - predicted) pointing in the direction that
+            reduces the cost.
+            </summary>
+            <param name="predicted">Predicted probability distributions</param>
+            <param name="expected">Expected values (one-hot or soft distributions)</param>
+            <returns>Gradient vector</returns>
         </member>
         <member name="T:BrightData.LinearAlgebra.CostFunctions.CrossEntropyCostFunction`1">
             <summary>
@@ -12475,7 +12604,9 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.CrossEntropyCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the gradient of cross-entropy loss with respect to predicted values.
+            Calculates the gradient of cross-entropy loss with respect to predicted values, returned
+            as a per-element error signal (expected - predicted) pointing in the direction that
+            reduces the cost.
             </summary>
             <param name="predicted">Predicted probability values</param>
             <param name="expected">Expected binary labels (0 or 1)</param>
@@ -12503,7 +12634,10 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.HingeLossCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the gradient of hinge loss with respect to predicted values.
+            Calculates the gradient of hinge loss with respect to predicted values, returned as a
+            per-element error signal: the expected label where the margin is below 1 (the prediction
+            is not confidently correct) and zero elsewhere, pointing in the direction that reduces
+            the cost.
             </summary>
             <param name="predicted">Predicted values (typically -1 or 1 for binary classification)</param>
             <param name="expected">Expected labels (-1 or 1 for binary classification)</param>
@@ -12541,7 +12675,42 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.HuberLossCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the gradient of huber loss with respect to predicted values.
+            Calculates the gradient of huber loss with respect to predicted values, returned as a
+            per-element error signal pointing from the prediction towards the expected value:
+            proportional to the difference for small errors and capped at delta for large errors.
+            </summary>
+            <param name="predicted">Predicted values</param>
+            <param name="expected">Expected values</param>
+            <returns>Gradient vector</returns>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.CostFunctions.MeanAbsoluteErrorCostFunction`1">
+            <summary>
+            Mean absolute error (L1) cost function for regression problems. A robust alternative to
+            mean squared error that is less sensitive to outliers.
+            </summary>
+            <typeparam name="T">Numeric type (typically float or double)</typeparam>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanAbsoluteErrorCostFunction`1.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{`0})">
+            <summary>
+            Mean absolute error (L1) cost function for regression problems. A robust alternative to
+            mean squared error that is less sensitive to outliers.
+            </summary>
+            <typeparam name="T">Numeric type (typically float or double)</typeparam>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanAbsoluteErrorCostFunction`1.Cost(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Calculates the mean absolute error (mean(|expected - predicted|)) between predicted and expected values.
+            </summary>
+            <param name="predicted">Predicted values</param>
+            <param name="expected">Expected values</param>
+            <returns>Mean absolute error value</returns>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanAbsoluteErrorCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Calculates the gradient of mean absolute error with respect to predicted values, returned
+            as a per-element error signal: the sign of (expected - predicted), pointing from the
+            prediction towards the expected value. The bounded signal is less sensitive to outliers
+            than the mean squared error signal.
             </summary>
             <param name="predicted">Predicted values</param>
             <param name="expected">Expected values</param>
@@ -12549,19 +12718,24 @@
         </member>
         <member name="T:BrightData.LinearAlgebra.CostFunctions.MeanSquaredErrorCostFunction`1">
             <summary>
-            Mean squared error cost function for regression problems.
+            Mean squared error cost function for regression problems. The cost is scaled by 0.5
+            (0.5 * mean((expected - predicted)^2)) so that differentiating the quadratic term
+            simply yields the difference.
             </summary>
             <typeparam name="T">Numeric type (typically float or double)</typeparam>
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanSquaredErrorCostFunction`1.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{`0})">
             <summary>
-            Mean squared error cost function for regression problems.
+            Mean squared error cost function for regression problems. The cost is scaled by 0.5
+            (0.5 * mean((expected - predicted)^2)) so that differentiating the quadratic term
+            simply yields the difference.
             </summary>
             <typeparam name="T">Numeric type (typically float or double)</typeparam>
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanSquaredErrorCostFunction`1.Cost(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the mean squared error between predicted and expected values.
+            Calculates the half mean squared error (0.5 * mean((expected - predicted)^2))
+            between predicted and expected values.
             </summary>
             <param name="predicted">Predicted values</param>
             <param name="expected">Expected values</param>
@@ -12569,7 +12743,10 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.CostFunctions.MeanSquaredErrorCostFunction`1.Gradient(BrightData.IReadOnlyNumericSegment{`0},BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Calculates the gradient of mean squared error with respect to predicted values.
+            Calculates the gradient of mean squared error with respect to predicted values, returned
+            as a per-element error signal: (expected - predicted), pointing in the direction that
+            reduces the cost when added to the predictions. The signal is not normalised by the
+            segment size - batch scaling is absorbed by the learning rate.
             </summary>
             <param name="predicted">Predicted values</param>
             <param name="expected">Expected values</param>
@@ -13500,7 +13677,8 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.SoftmaxDerivative(BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
-            Creates a new tensor that contains the derivative of the softmax function applied to each element in this tensor
+            Creates a new matrix containing the Jacobian of the softmax function, assuming the supplied tensor
+            holds softmax output values S. The element at [i, j] is S_i * (1 - S_i) when i == j and -S_i * S_j otherwise.
             </summary>
             <param name="tensor"></param>
             <returns></returns>
@@ -13543,7 +13721,7 @@
             <param name="vectors">First set of vectors</param>
             <param name="compareTo">Second set of vectors</param>
             <param name="distanceMetric">Distance metric</param>
-            <returns>Matrix with the rows corresponding to the first set and columns corresponding to the second set and each element containing the distance</returns>
+            <returns>Matrix with the rows corresponding to the second set (compareTo) and columns corresponding to the first set (vectors); element [row, column] holds the distance between compareTo[row] and vectors[column]</returns>
         </member>
         <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.FindDistances(System.Collections.Generic.IReadOnlyList{BrightData.IVector{`0}},System.Collections.Generic.IReadOnlyList{BrightData.IVector{`0}},BrightData.DistanceMetric)">
             <summary>
@@ -13625,6 +13803,12 @@
         </member>
         <member name="P:BrightData.LinearAlgebra.MutableMatrix`2.TotalSize">
             <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.ValidateSizes(BrightData.INumericSegment{`0},System.UInt32,System.UInt32)">
+            <summary>
+            Calculates the total size from the declared shape, validating (in debug builds) that it
+            matches the segment size - matching the guards in the MutableTensor3D / MutableTensor4D constructors.
+            </summary>
         </member>
         <member name="P:BrightData.LinearAlgebra.MutableMatrix`2.Shape">
             <inheritdoc />
@@ -14429,9 +14613,10 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.#ctor(System.ReadOnlySpan{System.Byte})">
             <summary>
-            Creates a matrix from bytes
+            Creates a matrix from bytes in the byte span serialisation format:
+            [uint: column count][uint: row count][bytes: raw values] (produced by <see cref="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.DataAsBytes"/>)
             </summary>
-            <param name="data"></param>
+            <param name="data">Byte span containing the header followed by the matrix values</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.#ctor(System.ReadOnlyMemory{`0},System.UInt32,System.UInt32)">
             <summary>
@@ -14454,27 +14639,21 @@
             </summary>
             <param name="rows"></param>
             <param name="columns"></param>
-            <param name="initializer"></param>
+            <param name="initializer">Callback that receives the row and column index of each value</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.#ctor(BrightData.IReadOnlyNumericSegment{`0},System.UInt32,System.UInt32)">
             <summary>
-            
+            Creates a matrix from a segment
             </summary>
-            <param name="segment"></param>
-            <param name="rowCount"></param>
-            <param name="columnCount"></param>
-            <exception cref="T:System.ArgumentNullException"></exception>
+            <param name="segment">Segment containing the matrix values</param>
+            <param name="rowCount">Number of rows</param>
+            <param name="columnCount">Number of columns</param>
+            <exception cref="T:System.ArgumentException">Thrown when rows * columns does not equal the segment size</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.WriteTo(System.IO.BinaryWriter)">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.Initialize(BrightData.BrightDataContext,System.IO.BinaryReader)">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.ReadOnlySpan">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.ContiguousMemory">
             <inheritdoc />
         </member>
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyMatrix`1.RowCount">
@@ -14534,23 +14713,25 @@
             <summary>
             Creates a tensor from matrices
             </summary>
-            <param name="matrices"></param>
+            <param name="matrices">Matrices to stack into this tensor - all must have the same dimensions</param>
+            <exception cref="T:System.ArgumentException">Thrown when no matrices are supplied or when matrices have differing dimensions</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.#ctor(BrightData.IReadOnlyNumericSegment{`0},System.UInt32,System.UInt32,System.UInt32)">
             <summary>
             Creates a tensor from a segment
             </summary>
-            <param name="segment"></param>
-            <param name="depth"></param>
-            <param name="rowCount"></param>
-            <param name="columnCount"></param>
-            <exception cref="T:System.ArgumentNullException"></exception>
+            <param name="segment">Segment containing the tensor values</param>
+            <param name="depth">Number of matrices</param>
+            <param name="rowCount">Number of rows</param>
+            <param name="columnCount">Number of columns</param>
+            <exception cref="T:System.ArgumentException">Thrown when matrix size * depth does not equal the segment size</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.#ctor(System.ReadOnlySpan{System.Byte})">
             <summary>
-            Creates a tensor from byte data
+            Creates a tensor from bytes in the byte span serialisation format:
+            [uint: column count][uint: row count][uint: depth][bytes: raw values] (produced by <see cref="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.DataAsBytes"/>)
             </summary>
-            <param name="data"></param>
+            <param name="data">Byte span containing the header followed by the tensor values</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.#ctor(System.ReadOnlyMemory{`0},System.UInt32,System.UInt32,System.UInt32)">
             <summary>
@@ -14565,12 +14746,6 @@
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.Initialize(BrightData.BrightDataContext,System.IO.BinaryReader)">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.ReadOnlySpan">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.ContiguousMemory">
             <inheritdoc />
         </member>
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor3D`1.Depth">
@@ -14624,24 +14799,26 @@
             <summary>
             Creates a 4D tensor from 3D tensors
             </summary>
-            <param name="tensors"></param>
+            <param name="tensors">3D tensors to stack into this tensor - all must have the same dimensions</param>
+            <exception cref="T:System.ArgumentException">Thrown when no tensors are supplied or when tensors have differing dimensions</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.#ctor(BrightData.IReadOnlyNumericSegment{`0},System.UInt32,System.UInt32,System.UInt32,System.UInt32)">
             <summary>
             Create tensor from segment
             </summary>
-            <param name="segment"></param>
-            <param name="count"></param>
-            <param name="depth"></param>
-            <param name="rowCount"></param>
-            <param name="columnCount"></param>
-            <exception cref="T:System.ArgumentNullException"></exception>
+            <param name="segment">Segment containing the tensor values</param>
+            <param name="count">Number of 3D tensors</param>
+            <param name="depth">Number of matrices</param>
+            <param name="rowCount">Number of rows</param>
+            <param name="columnCount">Number of columns</param>
+            <exception cref="T:System.ArgumentException">Thrown when tensor size * count does not equal the segment size</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.#ctor(System.ReadOnlySpan{System.Byte})">
             <summary>
-            Creates a tensor from bytes
+            Creates a tensor from bytes in the byte span serialisation format:
+            [uint: column count][uint: row count][uint: depth][uint: count][bytes: raw values] (produced by <see cref="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.DataAsBytes"/>)
             </summary>
-            <param name="data"></param>
+            <param name="data">Byte span containing the header followed by the tensor values</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.#ctor(System.ReadOnlyMemory{`0},System.UInt32,System.UInt32,System.UInt32,System.UInt32)">
             <summary>
@@ -14657,12 +14834,6 @@
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.Initialize(BrightData.BrightDataContext,System.IO.BinaryReader)">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.ReadOnlySpan">
-            <inheritdoc />
-        </member>
-        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.ContiguousMemory">
             <inheritdoc />
         </member>
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensor4D`1.Count">
@@ -14738,11 +14909,28 @@
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Size">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.WriteTo(System.IO.BinaryWriter)">
+        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.ReadOnlySpan">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Initialize(BrightData.BrightDataContext,System.IO.BinaryReader)">
+        <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.ContiguousMemory">
             <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.WriteTo(System.IO.BinaryWriter)">
+            <summary>
+            Writes this tensor using the stream serialisation format:
+            [int: array type marker (1 = vector, 2 = matrix, 3 = 3D tensor, 4 = 4D tensor)]
+            [uint: dimensions, columns first (a matrix writes the column count then the row count, higher rank tensors also write the depth (and count))]
+            [bytes: the raw tensor values, little endian]
+            </summary>
+            <param name="writer">Writer to write to</param>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Initialize(BrightData.BrightDataContext,System.IO.BinaryReader)">
+            <summary>
+            Reads a tensor that was written using <see cref="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.WriteTo(System.IO.BinaryWriter)"/>, checking the array type marker
+            matches the expected value for this tensor type before reading the dimensions and values
+            </summary>
+            <param name="context">Context</param>
+            <param name="reader">Reader to read from</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.ToArray">
             <inheritdoc />
@@ -14861,7 +15049,7 @@
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Softmax">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.SoftmaxDerivative(System.Int32)">
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.SoftmaxJacobian">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.CherryPick(System.UInt32[])">
@@ -14874,7 +15062,25 @@
             <inheritdoc />
         </member>
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.DataAsBytes">
-            <inheritdoc />
+            <summary>
+            Returns the tensor data as a read only byte span using the byte span serialisation format:
+            [uint: dimensions, columns first (a matrix writes the column count then the row count, higher rank tensors also write the depth (and count))]
+            [bytes: the raw tensor values, little endian]
+            Unlike the stream format used by <see cref="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.WriteTo(System.IO.BinaryWriter)"/>, this format contains no array type marker - it is consumed by
+            the matching byte span constructor of each tensor type (note that a vector writes no dimension header at all)
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.CreateDataWithHeader(BrightData.IReadOnlyNumericSegment{`0},System.UInt32[])">
+            <summary>
+            Creates the byte span serialisation format: a header of uint32 dimension values followed by the raw tensor values
+            </summary>
+            <param name="segment">Segment containing the tensor values</param>
+            <param name="header">Dimension values to write to the header, in order (columns first)</param>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.CreateValuePreview">
+            <summary>
+            Creates a preview of the first values of this tensor (see <see cref="F:BrightData.Consts.DefaultPreviewSize"/>) for use in ToString
+            </summary>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Create(CommunityToolkit.HighPerformance.Buffers.MemoryOwner{`0})">
             <summary>
@@ -14884,6 +15090,40 @@
             <returns></returns>
         </member>
         <member name="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Values">
+            <inheritdoc />
+        </member>
+        <member name="T:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2">
+            <summary>
+            Value semantics (equality and hash code) shared by all read only tensor types (vectors, matrices, 3D and 4D tensors).
+            Equality compares the tensor shape (using the shape key supplied by each tensor type) followed by the values;
+            the hash code combines the shape dimensions with the values.
+            </summary>
+            <remarks>
+            Values are normalised when hashing so that the hash code stays consistent with <see cref="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2.Equals(`1)"/>:
+            negative zero is hashed as positive zero (equality uses the equality operator, where 0 == -0), and NaN is
+            hashed as the canonical NaN (any NaN value equals any other).
+            Spans are obtained via GetSpan so that wrapper backed tensors (for example matrices sliced from a 3D tensor)
+            are compared without allocating copies wherever the underlying memory is contiguous.
+            Equality is always routed through the tensor's typed Equals / GetHashCode implementations - this helper
+            deliberately does not override Equals(object), because the old ReadOnlyValueSemantics object overload only
+            ever matched other semantics wrappers, which was dead and misleading code.
+            </remarks>
+            <typeparam name="T">Element type</typeparam>
+            <typeparam name="TT">Read only tensor type</typeparam>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2.Equals(`1)">
+            <summary>
+            Compares the shape and values of this tensor with another tensor
+            </summary>
+            <param name="other">Other tensor</param>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2.Equals(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2.GetHashCode">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorValueSemantics`2.ToString">
             <inheritdoc />
         </member>
         <member name="T:BrightData.LinearAlgebra.ReadOnly.ReadOnlyVector`1">
@@ -14905,9 +15145,9 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyVector`1.#ctor(System.ReadOnlySpan{System.Byte})">
             <summary>
-            Creates a vector from bytes
+            Creates a vector from bytes in the byte span serialisation format - raw values with no dimension header (produced by <see cref="P:BrightData.LinearAlgebra.ReadOnly.ReadOnlyVector`1.DataAsBytes"/>)
             </summary>
-            <param name="data"></param>
+            <param name="data">Byte span containing the raw vector values</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyVector`1.#ctor(System.UInt32)">
             <summary>
@@ -14972,6 +15212,13 @@
             </summary>
             <param name="data">Rented buffer from pool</param>
         </member>
+        <member name="M:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.GetBackingArray(CommunityToolkit.HighPerformance.Buffers.MemoryOwner{`0})">
+            <summary>
+            Returns the array backing a pooled <see cref="T:CommunityToolkit.HighPerformance.Buffers.MemoryOwner`1"/>, guarding against native-memory-backed
+            owners (which have no array). Those would otherwise cause a <see cref="T:System.NullReferenceException"/> in the
+            array-based members inherited from <see cref="T:BrightData.LinearAlgebra.Segments.MutableTensorSegment`1"/>.
+            </summary>
+        </member>
         <member name="M:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.Dispose">
             <inheritdoc />
         </member>
@@ -15007,7 +15254,7 @@
         </member>
         <member name="T:BrightData.LinearAlgebra.Segments.MutableTensorSegment`1">
             <summary>
-            A tensor segment based on a float array
+            A mutable tensor segment backed by an array of values
             </summary>
         </member>
         <member name="F:BrightData.LinearAlgebra.Segments.MutableTensorSegment`1._data">
@@ -15109,8 +15356,14 @@
         </member>
         <member name="P:BrightData.LinearAlgebra.Segments.MutableTensorSegmentWrapper`1.UnderlyingSegment">
             <summary>
-            The segment that was wrapped by this tensor segment
+            The segment that was wrapped by this tensor segment, exposed with write access.
             </summary>
+            <remarks>
+            This deliberately hides the base <see cref="P:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1.UnderlyingSegment"/>
+            (typed <see cref="T:BrightData.IReadOnlyNumericSegment`1"/>) with a mutable <see cref="T:BrightData.INumericSegment`1"/>
+            view of the <i>same</i> object, so that the indexers, <c>CopyFrom</c> and <c>GetUnderlyingArray</c>
+            below can write through it. Both properties always refer to the identical underlying segment.
+            </remarks>
         </member>
         <member name="P:BrightData.LinearAlgebra.Segments.MutableTensorSegmentWrapper`1.Item(System.Int32)">
             <inheritdoc cref="T:BrightData.INumericSegment`1" />
@@ -15133,8 +15386,11 @@
         <member name="M:BrightData.LinearAlgebra.Segments.MutableTensorSegmentWrapper`1.GetUnderlyingArray">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.Segments.MutableTensorSegmentWrapper`1.ToString">
-            <inheritdoc />
+        <member name="M:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegment`1.ValidateSize(System.ReadOnlyMemory{`0},System.UInt32,System.Nullable{System.UInt32})">
+            <summary>
+            Validates the offset/size against the underlying data length and returns the effective size.
+            When no size is supplied, the remaining length (data length minus the offset) is used.
+            </summary>
         </member>
         <member name="T:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1">
             <summary>
@@ -15149,6 +15405,14 @@
             <param name="offset">First index within the wrapped tensor segment</param>
             <param name="stride">Stride within the wrapped tensor segment</param>
             <param name="length">Number of values in this tensor segment</param>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1._acquiredRefs">
+            <summary>
+            Number of references this wrapper has acquired from the underlying segment through
+            <see cref="M:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1.AddRef"/> that have not yet been released.
+            Tracked so that <see cref="M:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1.Dispose"/> can clean up any
+            references the wrapper itself acquired, without affecting references held by callers.
+            </summary>
         </member>
         <member name="M:BrightData.LinearAlgebra.Segments.ReadOnlyTensorSegmentWrapper`1.Dispose">
             <inheritdoc />
@@ -15228,6 +15492,11 @@
             Each vector is converted to a binary signature where a bit is set if the
             corresponding dimension is positive.
             </summary>
+            <remarks>
+            Thread safety: all access to the internal bit-vector buffer is guarded by a lock,
+            so <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.Add(System.ReadOnlySpan{`0})"/> and the query methods may be called concurrently, though
+            queries serialize against additions.
+            </remarks>
             <typeparam name="T">The numeric type of the vector elements.</typeparam>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.#ctor(BrightData.IStoreVectors{`0})">
@@ -15236,6 +15505,11 @@
             Each vector is converted to a binary signature where a bit is set if the
             corresponding dimension is positive.
             </summary>
+            <remarks>
+            Thread safety: all access to the internal bit-vector buffer is guarded by a lock,
+            so <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.Add(System.ReadOnlySpan{`0})"/> and the query methods may be called concurrently, though
+            queries serialize against additions.
+            </remarks>
             <typeparam name="T">The numeric type of the vector elements.</typeparam>
         </member>
         <member name="P:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.Storage">
@@ -15266,9 +15540,19 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.Rank(System.ReadOnlySpan{`0})">
             <inheritdoc />
+            <remarks>
+            Returns every vector in the set, ranked by Hamming distance between bit signatures
+            (nearest first). Ties are broken by index. This is an approximation of true vector
+            distance - only the sign of each dimension is used.
+            </remarks>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
             <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the vector in the set whose bit
+            signature has the smallest Hamming distance to the input's signature. Throws
+            <see cref="T:System.InvalidOperationException"/> when the set is empty.
+            </remarks>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.BitVectorIndex`1.AsBitsInto(System.ReadOnlySpan{`0},System.Span{System.UInt64})">
             <summary>
@@ -15278,12 +15562,209 @@
             <param name="vector">The source vector.</param>
             <param name="bits">Buffer to receive the bit vector words.</param>
         </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.FlatVectorIndex`1">
+            <summary>
+            Brute force index that compares a query against every vector in the set.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.FlatVectorIndex`1.#ctor(BrightData.IStoreVectors{`0},BrightData.DistanceMetric)">
+            <summary>
+            Brute force index that compares a query against every vector in the set.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.FlatVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
+            <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the vector in the set that is
+            closest to the corresponding input. Throws <see cref="T:System.InvalidOperationException"/>
+            when the set is empty.
+            </remarks>
+        </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.FlatVectorIndex`1.GetDistance(System.ReadOnlyMemory{`0}[])">
             <summary>
-            Find distance between each vector in the set and each input vector
+            Find distance between each input vector and each vector in the set
             </summary>
-            <param name="vector"></param>
-            <returns></returns>
+            <param name="vector">Input vectors</param>
+            <returns>Matrix where row j holds the distances from input vector j to every stored vector</returns>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1">
+            <summary>
+            Approximate nearest neighbour index backed by a Hierarchical Navigation Small World
+            (HNSW) graph. Search quality is approximate: results are found by greedy graph
+            traversal rather than exhaustive comparison.
+            </summary>
+            <remarks>
+            Thread safety: additions take an exclusive write lock on the graph; queries take a
+            shared read lock, so multiple queries may run concurrently (including the parallel
+            queries in <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])"/>) but are excluded while a vector is being added.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.#ctor(BrightData.BrightDataContext,BrightData.IStoreVectors{`0},System.Int32,BrightData.DistanceMetric,System.Nullable{`0})">
+            <summary>
+            Approximate nearest neighbour index backed by a Hierarchical Navigation Small World
+            (HNSW) graph. Search quality is approximate: results are found by greedy graph
+            traversal rather than exhaustive comparison.
+            </summary>
+            <remarks>
+            Thread safety: additions take an exclusive write lock on the graph; queries take a
+            shared read lock, so multiple queries may run concurrently (including the parallel
+            queries in <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])"/>) but are excluded while a vector is being added.
+            </remarks>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.BfsExpansionPerResult">
+            <summary>
+            Number of breadth-first neighbours expanded per nearest neighbour found by
+            <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Rank(System.ReadOnlySpan{`0})"/> to improve recall.
+            </summary>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.MaxRankResults">
+            <summary>
+            Maximum number of results returned by <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Rank(System.ReadOnlySpan{`0})"/>, dictated by the
+            fixed-size sorted array used to collect them.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Rank(System.ReadOnlySpan{`0})">
+            <inheritdoc />
+            <remarks>
+            Approximate ranking: returns at most <see cref="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.MaxRankResults"/> indices, nearest
+            first, combining the graph's KNN results with a small breadth-first expansion
+            (<see cref="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.BfsExpansionPerResult"/> neighbours per result) to improve recall.
+            Duplicates are removed. Throws <see cref="T:System.InvalidOperationException"/> when the
+            index is empty.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.HNSWVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
+            <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the graph's nearest neighbour
+            to the corresponding input. Queries run in parallel under a shared read lock.
+            Throws <see cref="T:System.InvalidOperationException"/> when the index is empty.
+            </remarks>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1">
+            <summary>
+            Index that delegates nearest-neighbour queries to an external KNN search provider
+            (for example a ball tree or KD tree) built lazily over the vector storage.
+            </summary>
+            <remarks>
+            Thread safety: the search provider is created once under a lock and reused; additions
+            invalidate it under the same lock so the next query rebuilds it. Query methods may be
+            called concurrently with each other but serialize against <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.Add(System.ReadOnlySpan{`0})"/>.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.#ctor(BrightData.IStoreVectors{`0},System.Func{BrightData.IStoreVectors{`0},BrightData.ISupportKnnSearch{`0}})">
+            <summary>
+            Index that delegates nearest-neighbour queries to an external KNN search provider
+            (for example a ball tree or KD tree) built lazily over the vector storage.
+            </summary>
+            <remarks>
+            Thread safety: the search provider is created once under a lock and reused; additions
+            invalidate it under the same lock so the next query rebuilds it. Query methods may be
+            called concurrently with each other but serialize against <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.Add(System.ReadOnlySpan{`0})"/>.
+            </remarks>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.MaxRankResults">
+            <summary>
+            Maximum number of results returned by <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.Rank(System.ReadOnlySpan{`0})"/>, dictated by the
+            fixed-size sorted array used to collect them.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.Rank(System.ReadOnlySpan{`0})">
+            <inheritdoc />
+            <remarks>
+            Returns at most <see cref="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.MaxRankResults"/> indices, ranked by the distance
+            reported by the underlying search provider (nearest first). The provider may
+            return fewer results if the set contains fewer vectors.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.KnnSearchVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
+            <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the vector in the set reported
+            by the search provider as nearest to the corresponding input. Executed sequentially
+            because search providers are not guaranteed to be safe for concurrent queries.
+            Throws <see cref="T:System.InvalidOperationException"/> when the set is empty.
+            </remarks>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1">
+            <summary>
+            Index that stores input vectors via a linear transform (weight * vector + bias) and
+            ranks the resulting embeddings with a flat index.
+            </summary>
+            <remarks>
+            Thread safety: <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1.Add(System.ReadOnlySpan{`0})"/> holds a lock so the embedding index and the vector
+            storage are updated consistently with each other. Queries are not locked and may
+            observe a set that is being updated concurrently.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1.#ctor(BrightData.IStoreVectors{`0},BrightData.IMatrix{`0},BrightData.IVector{`0},BrightData.DistanceMetric,System.Nullable{System.UInt32})">
+            <summary>
+            Index that stores input vectors via a linear transform (weight * vector + bias) and
+            ranks the resulting embeddings with a flat index.
+            </summary>
+            <remarks>
+            Thread safety: <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1.Add(System.ReadOnlySpan{`0})"/> holds a lock so the embedding index and the vector
+            storage are updated consistently with each other. Queries are not locked and may
+            observe a set that is being updated concurrently.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1.Rank(System.ReadOnlySpan{`0})">
+            <inheritdoc />
+            <remarks>
+            Returns every vector in the set, ranked by distance between the embedding of the
+            query and the embeddings of the stored vectors (nearest first).
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.PreCalculatedEmbeddingVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
+            <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the vector whose embedding is
+            closest to the input's embedding. Throws <see cref="T:System.InvalidOperationException"/>
+            when the set is empty.
+            </remarks>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.RandomProjectionVectorIndex`1">
+            <summary>
+            Index that reduces dimensionality with a random projection and ranks the projected
+            vectors with a flat index. Distance results are approximate: random projection
+            preserves distances in expectation but not exactly.
+            </summary>
+            <remarks>
+            Thread safety: <see cref="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.RandomProjectionVectorIndex`1.Add(System.ReadOnlySpan{`0})"/> holds a lock so the projection index and the vector
+            storage are updated consistently with each other. Queries are not locked and may
+            observe a set that is being updated concurrently.
+            </remarks>
+        </member>
+        <member name="F:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.RandomProjectionVectorIndex`1.ProjectionScale">
+            <summary>
+            Scale factor for the sparse random projection entries. Entries are drawn from
+            {-sqrt(3), 0, +sqrt(3)} (Achlioptas-style), which preserves inner products in expectation.
+            </summary>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.RandomProjectionVectorIndex`1.Rank(System.ReadOnlySpan{`0})">
+            <inheritdoc />
+            <remarks>
+            Returns every vector in the set, ranked by distance between random projections
+            of the query and the stored vectors (nearest first). The ranking is approximate.
+            </remarks>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.IndexStrategy.RandomProjectionVectorIndex`1.Closest(System.ReadOnlyMemory{`0}[])">
+            <inheritdoc />
+            <remarks>
+            Returns one index per input vector: the index of the vector whose projection is
+            closest to the input's projection. Throws <see cref="T:System.InvalidOperationException"/>
+            when the set is empty.
+            </remarks>
+        </member>
+        <member name="T:BrightData.LinearAlgebra.VectorIndexing.Storage.InMemoryVectorStorage`1">
+            <summary>
+            In-memory vector storage backed by a pooled array that grows as vectors are added.
+            </summary>
+            <remarks>
+            The spans returned by the indexer and <see cref="M:BrightData.LinearAlgebra.VectorIndexing.Storage.InMemoryVectorStorage`1.Get(System.UInt32)"/> view the internal buffer directly:
+            they are invalidated by any later <see cref="M:BrightData.LinearAlgebra.VectorIndexing.Storage.InMemoryVectorStorage`1.Add(System.ReadOnlySpan{`0})"/> that grows the buffer (and by
+            <see cref="M:BrightData.LinearAlgebra.VectorIndexing.Storage.InMemoryVectorStorage`1.Dispose"/>). Callers must copy the data if they need it to survive further additions.
+            </remarks>
         </member>
         <member name="T:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1">
             <summary>
@@ -15296,9 +15777,20 @@
             </summary>
             <param name="vectorSize">Size of each vector in the set</param>
             <param name="distanceMetric">Distance metric for vector comparison</param>
-            <param name="storageType">Storage type</param>
+            <param name="storageType">Storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
             <param name="capacity">The expected number of vectors (optional)</param>
-            <exception cref="T:System.NotSupportedException"></exception>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateFlat(System.UInt32,System.String,BrightData.DistanceMetric,System.Nullable{System.UInt32})">
+            <summary>
+            Creates a vector set with flat indexing backed by on-disk vector storage
+            </summary>
+            <param name="vectorSize">Size of each vector in the set</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="distanceMetric">Distance metric for vector comparison</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateRandomProjection(BrightData.LinearAlgebra.LinearAlgebraProvider{`0},System.UInt32,System.UInt32,BrightData.DistanceMetric,BrightData.VectorStorageType,System.Nullable{System.UInt32},System.Int32)">
             <summary>
@@ -15306,12 +15798,27 @@
             </summary>
             <param name="lap">Linear algebra provider</param>
             <param name="vectorSize">Input vector size</param>
-            <param name="distanceMetric">Distance metric for vector comparison</param>
             <param name="projectionSize">Projection vector size</param>
-            <param name="storageType">Vector storage type</param>
+            <param name="distanceMetric">Distance metric for vector comparison</param>
+            <param name="storageType">Vector storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
             <param name="capacity">The expected number of vectors (optional)</param>
-            <param name="s">Density parameter (random projection)</param>
-            <returns></returns>
+            <param name="s">Density parameter (random projection); must be at least 1</param>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateRandomProjection(BrightData.LinearAlgebra.LinearAlgebraProvider{`0},System.String,System.UInt32,System.UInt32,BrightData.DistanceMetric,System.Nullable{System.UInt32},System.Int32)">
+            <summary>
+            Creates a vector set with random projection indexing (reduced dimensionality)
+            backed by on-disk vector storage
+            </summary>
+            <param name="lap">Linear algebra provider</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="vectorSize">Input vector size</param>
+            <param name="projectionSize">Projection vector size</param>
+            <param name="distanceMetric">Distance metric for vector comparison</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
+            <param name="s">Density parameter (random projection); must be at least 1</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateHNSW(BrightData.BrightDataContext,System.UInt32,BrightData.DistanceMetric,BrightData.VectorStorageType,System.Nullable{System.UInt32},System.Int32)">
             <summary>
@@ -15319,21 +15826,46 @@
             </summary>
             <param name="context">Bright data context</param>
             <param name="vectorSize">Size of each input vector</param>
-            <param name="storageType">Vector storage type</param>
+            <param name="distanceMetric">Distance metric</param>
+            <param name="storageType">Vector storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
             <param name="capacity">The expected number of vectors (optional)</param>
             <param name="layers">Number of layers in the HNSW graph</param>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateHNSW(BrightData.BrightDataContext,System.String,System.UInt32,BrightData.DistanceMetric,System.Nullable{System.UInt32},System.Int32)">
+            <summary>
+            Creates a vector index that uses a Hierarchical Navigation Small World Graph
+            backed by on-disk vector storage
+            </summary>
+            <param name="context">Bright data context</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="vectorSize">Size of each input vector</param>
             <param name="distanceMetric">Distance metric</param>
-            <returns></returns>
+            <param name="capacity">The expected number of vectors (optional)</param>
+            <param name="layers">Number of layers in the HNSW graph</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateKnnSearch(System.UInt32,System.Func{BrightData.IReadOnlyVectorStore{`0},BrightData.ISupportKnnSearch{`0}},BrightData.VectorStorageType,System.Nullable{System.UInt32})">
             <summary>
             Creates a vector set that uses a KNN search provider
             </summary>
-            <param name="creator"></param>
-            <param name="vectorSize"></param>
-            <param name="storageType"></param>
-            <param name="capacity"></param>
-            <returns></returns>
+            <param name="vectorSize">Size of each vector in the set</param>
+            <param name="creator">Creates the KNN search provider over the vector storage</param>
+            <param name="storageType">Vector storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateKnnSearch(System.UInt32,System.String,System.Func{BrightData.IReadOnlyVectorStore{`0},BrightData.ISupportKnnSearch{`0}},System.Nullable{System.UInt32})">
+            <summary>
+            Creates a vector set that uses a KNN search provider backed by on-disk vector storage
+            </summary>
+            <param name="vectorSize">Size of each vector in the set</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="creator">Creates the KNN search provider over the vector storage</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateFromPreCalculatedEmbedding(BrightData.IMatrix{`0},BrightData.IVector{`0},BrightData.DistanceMetric,BrightData.VectorStorageType,System.Nullable{System.UInt32})">
             <summary>
@@ -15341,20 +15873,45 @@
             </summary>
             <param name="weight">Embedding weights</param>
             <param name="bias">Embedding bias</param>
-            <param name="distanceMetric"></param>
-            <param name="storageType"></param>
-            <param name="capacity"></param>
-            <returns></returns>
+            <param name="distanceMetric">Distance metric</param>
+            <param name="storageType">Vector storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateFromPreCalculatedEmbedding(BrightData.IMatrix{`0},BrightData.IVector{`0},System.String,BrightData.DistanceMetric,System.Nullable{System.UInt32})">
+            <summary>
+            Creates a vector index that stores vectors via a linear transform, with the input
+            vectors persisted to disk
+            </summary>
+            <param name="weight">Embedding weights</param>
+            <param name="bias">Embedding bias</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="distanceMetric">Distance metric</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateBitCompressionIndex(System.UInt32,BrightData.VectorStorageType,System.Nullable{System.UInt32})">
             <summary>
             Creates a vector index that compresses vectors to bit vectors
             in which positive numbers are set as 1 and values equal or less than zero are false
             </summary>
-            <param name="vectorSize"></param>
-            <param name="storageType"></param>
-            <param name="capacity"></param>
-            <returns></returns>
+            <param name="vectorSize">Size of each vector in the set</param>
+            <param name="storageType">Vector storage type. On-disk storage is not supported here -
+            use the <c>filePath</c> overload.</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
+            <exception cref="T:System.NotSupportedException">Thrown when <paramref name="storageType"/> is
+            <see cref="F:BrightData.VectorStorageType.OnDisk"/>; use the overload that accepts a file path.</exception>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.CreateBitCompressionIndex(System.UInt32,System.String,System.Nullable{System.UInt32})">
+            <summary>
+            Creates a vector index that compresses vectors to bit vectors
+            in which positive numbers are set as 1 and values equal or less than zero are false,
+            with the input vectors persisted to disk
+            </summary>
+            <param name="vectorSize">Size of each vector in the set</param>
+            <param name="filePath">Path of the file that stores the vectors</param>
+            <param name="capacity">The expected number of vectors (optional)</param>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.GetStorage(BrightData.VectorStorageType,System.UInt32,System.Nullable{System.UInt32},System.String)">
             <summary>
@@ -15364,8 +15921,7 @@
             <param name="vectorSize">Size of each input vector</param>
             <param name="capacity">The expected number of vectors (optional)</param>
             <param name="filePath">File path for disk-based storage (required when storageType is OnDisk)</param>
-            <returns></returns>
-            <exception cref="T:System.NotSupportedException"></exception>
+            <exception cref="T:System.NotSupportedException">Thrown when storageType is OnDisk and no file path is supplied</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.Dispose">
             <inheritdoc />
@@ -15424,24 +15980,31 @@
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.Rank(BrightData.IReadOnlyVector{`0})">
             <summary>
-            Returns a list of vector indices ranked by the distance between that vector and a comparison vector
+            Returns a list of vector indices ranked by the distance between that vector and a comparison vector,
+            from nearest to farthest. Approximate indexing strategies (KNN search providers, HNSW) may return
+            fewer indices than the set contains.
             </summary>
             <param name="vector"></param>
             <returns></returns>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.Rank(System.ReadOnlySpan{`0})">
             <summary>
-            Ranks the input vector and returns the closest vectors in the set
+            Ranks the input vector and returns the closest vectors in the set, from nearest to farthest.
+            Approximate indexing strategies (KNN search providers, HNSW) may return fewer indices
+            than the set contains.
             </summary>
             <param name="span">Input vector</param>
             <returns></returns>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.Closest(System.Collections.Generic.IEnumerable{BrightData.IReadOnlyVector{`0}})">
             <summary>
-            Returns the index of the closest vector in the set to each of the supplied vectors
+            Returns the index of the closest vector in the set to each of the supplied vectors.
+            The result array has one entry per input vector.
             </summary>
-            <param name="vector"></param>
-            <returns></returns>
+            <param name="vector">Input vectors</param>
+            <returns>An array whose length equals the number of input vectors, where each element
+            is the index (in the set) of the vector closest to the corresponding input.</returns>
+            <exception cref="T:System.InvalidOperationException">Thrown when the set is empty.</exception>
         </member>
         <member name="M:BrightData.LinearAlgebra.VectorIndexing.VectorSet`1.GetAverage(System.Collections.Generic.IEnumerable{System.UInt32})">
             <summary>

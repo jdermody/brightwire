@@ -1,4 +1,5 @@
 ﻿using BrightData.UnitTests.Helper;
+using System;
 using System.Linq;
 using BrightData.Helper.Vectors;
 using BrightData.LinearAlgebra.VectorIndexing;
@@ -48,13 +49,31 @@ namespace BrightData.UnitTests
             using var set = VectorSet<float>.CreateFlat(4, DistanceMetric.Euclidean);
             set.Add(_context.CreateReadOnlyVector(0, 0, 0, 0));
             set.Add(_context.CreateReadOnlyVector(1, 1, 1, 1));
+            // Closest returns one index per input vector: the index of the closest vector in the set.
             var score = set.Closest(
-                _context.CreateReadOnlyVector(0.5f, 0.5f, 0.5f, 0.5f), // 0
-                _context.CreateReadOnlyVector(0.9f, 0.9f, 0.9f, 0.9f), // 1
-                _context.CreateReadOnlyVector(0.1f, 0.1f, 0.1f, 0.1f)  // 2
+                _context.CreateReadOnlyVector(0.4f, 0.4f, 0.4f, 0.4f), // closest to 0
+                _context.CreateReadOnlyVector(0.9f, 0.9f, 0.9f, 0.9f), // closest to 1
+                _context.CreateReadOnlyVector(0.1f, 0.1f, 0.1f, 0.1f)  // closest to 0
             );
-            score[0].Should().Be(2);
+            score.Should().HaveCount(3);
+            score[0].Should().Be(0);
             score[1].Should().Be(1);
+            score[2].Should().Be(0);
+        }
+
+        [Fact]
+        public void ClosestEmptyInput()
+        {
+            using var set = VectorSet<float>.CreateFlat(4, DistanceMetric.Euclidean);
+            set.Add(_context.CreateReadOnlyVector(0, 0, 0, 0));
+            set.Closest().Should().BeEmpty();
+        }
+
+        [Fact]
+        public void ClosestEmptySetThrows()
+        {
+            using var set = VectorSet<float>.CreateFlat(4, DistanceMetric.Euclidean);
+            Assert.Throws<InvalidOperationException>(() => { _ = set.Closest(_context.CreateReadOnlyVector(1, 1, 1, 1)); });
         }
 
         [Fact]
