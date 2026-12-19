@@ -682,17 +682,26 @@ namespace BrightData.Cuda.CudaToolkit
             Algo14TensorOp = 114,
             Algo15TensorOp = 115
     }
-    internal enum CuBlasMathMode
+    /// <summary>
+    /// cuBLAS math mode, controlling the precision/performance trade-off used by cuBLAS routines
+    /// (see <c>cublasSetMathMode</c>).
+    /// </summary>
+    public enum CuBlasMathMode
     {
+            /// <summary>Default cuBLAS math mode.</summary>
             DefaultMath = 0,
-            [Obsolete("deprecated, same effect as using CUBLAS_COMPUTE_32F_FAST_16F, will be removed in a future release")] 
+            /// <summary>Deprecated tensor-op math; same effect as using CUBLAS_COMPUTE_32F_FAST_16F.</summary>
+            [Obsolete("deprecated, same effect as using CUBLAS_COMPUTE_32F_FAST_16F, will be removed in a future release")]
             TensorOpMath = 1,
+            /// <summary>Pedantic arithmetic - strict IEEE compliance; disables tensor-core/TF32 acceleration.</summary>
             PedanticMath = 2,
+            /// <summary>Enable TF32 tensor-core math for single-precision routines (faster, with ~1e-3 reduced precision).</summary>
             Tf32TensorOpMath = 3,
-            /* allow accelerating single precision routines using the BF16x9 algorithm */
+            /// <summary>Allow accelerating single precision routines using the BF16x9 algorithm.</summary>
             EMULATEDBF16X9MATH = 4,
-            /* allow accelerating double precision routines using fixed-point emulation */
+            /// <summary>Allow accelerating double precision routines using fixed-point emulation.</summary>
             FP64EMULATEDFIXEDPOINTMATH = 8,
+            /// <summary>Disallow reduced-precision reductions, improving accuracy at a potential speed cost.</summary>
             DisallowReducedPrecisionReduction = 16
     }
     internal enum ComputeType

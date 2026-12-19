@@ -192,7 +192,6 @@ namespace BrightData.Helper
             yield return ("Int16", "short");
             yield return ("Int32", "int");
             yield return ("Int64", "long");
-            yield return ("DateTime", "DateTime");
             yield return ("UInt16", "ushort");
             yield return ("UInt32", "uint");
             yield return ("UInt64", "ulong");

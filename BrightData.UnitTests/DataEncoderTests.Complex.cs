@@ -145,5 +145,90 @@ namespace BrightData.UnitTests
                 new BinaryData(2, 3, 4)
             ]);
         }
+
+        [Fact]
+        public void EncodeByte()
+        {
+            Encode((byte)123);
+        }
+
+        [Fact]
+        public void EncodeByteArray()
+        {
+            EncodeArray(new byte[] { 1, 2, 3 });
+        }
+
+        [Fact]
+        public void EncodeUShort()
+        {
+            Encode((ushort)123);
+        }
+
+        [Fact]
+        public void EncodeUShortArray()
+        {
+            EncodeArray(new ushort[] { 1, 2, 3 });
+        }
+
+        [Fact]
+        public void EncodeUInt()
+        {
+            Encode((uint)123);
+        }
+
+        [Fact]
+        public void EncodeUIntArray()
+        {
+            EncodeArray(new uint[] { 1, 2, 3 });
+        }
+
+        [Fact]
+        public void EncodeULong()
+        {
+            Encode((ulong)123);
+        }
+
+        [Fact]
+        public void EncodeULongArray()
+        {
+            EncodeArray(new ulong[] { 1, 2, 3 });
+        }
+
+        // Round-trip the maximum values to ensure the unsigned binary encodings are bit-exact.
+        [Fact]
+        public void EncodeByteMax()
+        {
+            Encode(byte.MaxValue);
+        }
+
+        [Fact]
+        public void EncodeUShortMax()
+        {
+            Encode(ushort.MaxValue);
+        }
+
+        [Fact]
+        public void EncodeUIntMax()
+        {
+            Encode(uint.MaxValue);
+        }
+
+        [Fact]
+        public void EncodeULongMax()
+        {
+            Encode(ulong.MaxValue);
+        }
+
+        [Fact]
+        public void EncodeUnsignedMaxArrays()
+        {
+            EncodeArray(new byte[] { byte.MaxValue, 0 });
+        }
+
+        [Fact]
+        public void EncodeULongMaxArray()
+        {
+            EncodeArray(new ulong[] { ulong.MaxValue, 0 });
+        }
     }
 }

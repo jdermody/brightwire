@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
@@ -14,13 +14,13 @@ namespace BrightData.Helper
     {
         readonly ReaderWriterLockSlim _lock = new(LockRecursionPolicy.NoRecursion);
         readonly HashSet<T> _hashSet = capacity.HasValue ? new HashSet<T>(capacity.Value) : new HashSet<T>();
-        bool _disposed = false;
+        int _disposed;
 
         /// <inheritdoc />
         public void Dispose()
         {
-            if (_disposed) return;
-            _disposed = true;
+            // interlocked so concurrent Dispose() calls are idempotent (only the first disposes the lock)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
 
             _hashSet.Clear();
             _lock.Dispose();
@@ -29,9 +29,17 @@ namespace BrightData.Helper
 
         void ThrowIfDisposed()
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposed) != 0)
                 throw new ObjectDisposedException(nameof(ThreadSafeHashSet<T>));
         }
+
+        /// <summary>
+        /// Materialises an enumerable into a snapshot that can be enumerated without re-entering this
+        /// instance's lock. This avoids deadlock/throw under the NoRecursion lock policy when the source
+        /// is this same set (or another ThreadSafeHashSet) whose enumeration would re-acquire a lock.
+        /// Collections that are already safely enumerable (IReadOnlyList) are used directly.
+        /// </summary>
+        static IReadOnlyList<T> Snapshot(IEnumerable<T> source) => source as IReadOnlyList<T> ?? new List<T>(source);
 
         /// <summary>
         /// Adds a new item
@@ -60,11 +68,12 @@ namespace BrightData.Helper
         public int AddRange(IEnumerable<T> items)
         {
             ThrowIfDisposed();
+            var snapshot = Snapshot(items);
             _lock.EnterWriteLock();
             try
             {
                 int added = 0;
-                foreach (var item in items)
+                foreach (var item in snapshot)
                 {
                     if (_hashSet.Add(item))
                         added++;
@@ -121,10 +130,11 @@ namespace BrightData.Helper
         public bool ContainsAll(IEnumerable<T> items)
         {
             ThrowIfDisposed();
+            var snapshot = Snapshot(items);
             _lock.EnterReadLock();
             try
             {
-                foreach (var item in items)
+                foreach (var item in snapshot)
                 {
                     if (!_hashSet.Contains(item))
                         return false;
@@ -268,10 +278,11 @@ namespace BrightData.Helper
         public void UnionWith(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            var snapshot = Snapshot(other);
             _lock.EnterWriteLock();
             try
             {
-                foreach (var item in other)
+                foreach (var item in snapshot)
                     _hashSet.Add(item);
             }
             finally
@@ -287,10 +298,11 @@ namespace BrightData.Helper
         public void IntersectWith(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            // build the other set outside the lock so enumerating 'other' cannot re-enter this lock
+            var otherSet = new HashSet<T>(Snapshot(other));
             _lock.EnterWriteLock();
             try
             {
-                var otherSet = new HashSet<T>(other);
                 _hashSet.IntersectWith(otherSet);
             }
             finally
@@ -306,10 +318,10 @@ namespace BrightData.Helper
         public void ExceptWith(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            var otherSet = new HashSet<T>(Snapshot(other));
             _lock.EnterWriteLock();
             try
             {
-                var otherSet = new HashSet<T>(other);
                 _hashSet.ExceptWith(otherSet);
             }
             finally
@@ -325,10 +337,10 @@ namespace BrightData.Helper
         public void SymmetricExceptWith(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            var otherSet = new HashSet<T>(Snapshot(other));
             _lock.EnterWriteLock();
             try
             {
-                var otherSet = new HashSet<T>(other);
                 _hashSet.SymmetricExceptWith(otherSet);
             }
             finally
@@ -345,10 +357,10 @@ namespace BrightData.Helper
         public bool IsSubsetOf(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            var otherSet = new HashSet<T>(Snapshot(other));
             _lock.EnterReadLock();
             try
             {
-                var otherSet = new HashSet<T>(other);
                 return _hashSet.IsSubsetOf(otherSet);
             }
             finally
@@ -365,10 +377,11 @@ namespace BrightData.Helper
         public bool IsSupersetOf(IEnumerable<T> other)
         {
             ThrowIfDisposed();
+            var snapshot = Snapshot(other);
             _lock.EnterReadLock();
             try
             {
-                foreach (var item in other)
+                foreach (var item in snapshot)
                 {
                     if (!_hashSet.Contains(item))
                         return false;

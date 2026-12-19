@@ -35,7 +35,6 @@ namespace BrightData.Helper
         public void OnCompleteOperation(Guid operationId, bool wasCancelled)
         {
             _stopWatch.Stop();
-            //Console.WriteLine();
         }
 
         /// <inheritdoc />
@@ -75,6 +74,8 @@ namespace BrightData.Helper
         /// <returns>True if the progress has increased</returns>
         public static bool WriteProgress(float progress, ref int previousPercentage, Stopwatch sw)
         {
+            // clamp to [0, 1] so out-of-range progress values don't draw a malformed bar
+            progress = progress < 0 ? 0 : (progress > 1 ? 1 : progress);
             var curr = Convert.ToInt32(progress * 100);
             if (curr > previousPercentage) {
                 var sb = new StringBuilder();

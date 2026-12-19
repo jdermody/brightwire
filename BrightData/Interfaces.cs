@@ -316,7 +316,8 @@ namespace BrightData
     public interface IIndexStrings : IHaveSize
     {
         /// <summary>
-        /// Returns the index for a string
+        /// Returns the index for a string. Implementations normalise the string (trim whitespace and convert to 
+        /// lowercase) before looking it up. Indexers that do not add missing strings return <see cref="uint.MaxValue"/>
         /// </summary>
         /// <param name="str"></param>
         /// <returns></returns>
@@ -366,7 +367,7 @@ namespace BrightData
         /// <summary>
         /// Gets all strings
         /// </summary>
-        /// <param name="maxStringSize">Max string size</param>
+        /// <param name="maxStringSize">Maximum number of bytes to return per string - longer strings are truncated on a character boundary</param>
         /// <returns></returns>
         string[] GetAll(int maxStringSize = 1024);
     }

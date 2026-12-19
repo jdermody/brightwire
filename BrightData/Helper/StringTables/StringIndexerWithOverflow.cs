@@ -1,11 +1,17 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 
 namespace BrightData.Helper.StringTables
 {
     /// <summary>
     /// A string indexer that provides an overflow buffer to index strings that are not represented in an underlying string indexer
     /// </summary>
+    /// <remarks>
+    /// Strings that the underlying indexer does not contain are added to an overflow dictionary and indexed after the 
+    /// underlying indexer's strings - the underlying indexer must therefore have a fixed size (such as a frozen dictionary 
+    /// indexer created from a string table)
+    /// </remarks>
     /// <param name="indexer">Underlying string indexer</param>
     public class StringIndexerWithOverflow(IIndexStrings indexer) : IIndexStrings
     {
@@ -15,26 +21,28 @@ namespace BrightData.Helper.StringTables
         public uint Size => indexer.Size + _overflow.Size;
 
         /// <inheritdoc />
+        [SkipLocalsInit]
         public uint GetIndex(ReadOnlySpan<char> str)
         {
             Span<char> temp = stackalloc char[str.Length];
             var size = str.Trim().ToLowerInvariant(temp);
 
-            if (size >= 0) {
-                var ret = indexer.GetIndex(temp);
-                return ret != uint.MaxValue 
-                    ? ret 
-                    : _overflow.GetIndex(temp)
-                ;
-            }
-            else {
-                var str2 = str.Trim().ToString().ToLowerInvariant();
-                var ret = indexer.GetIndex(str2);
-                return ret != uint.MaxValue 
-                    ? ret 
-                    : _overflow.GetIndex(str2)
-                ;
-            }
+            if (size >= 0)
+                return ResolveIndex(temp[..size]);
+
+            // lowercasing expanded past the stack buffer (rare special casing) - fall back to the heap
+            var heap = str.Trim().ToString().ToLowerInvariant();
+            return ResolveIndex(heap);
+        }
+
+        uint ResolveIndex(ReadOnlySpan<char> normalized)
+        {
+            var ret = indexer.GetIndex(normalized);
+            return ret != uint.MaxValue 
+                ? ret 
+                // offset past the underlying indexer's range so that overflow indices do not collide with its indices
+                : indexer.Size + _overflow.GetIndex(normalized)
+            ;
         }
 
         /// <inheritdoc />

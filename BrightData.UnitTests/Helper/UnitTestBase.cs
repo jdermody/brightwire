@@ -59,6 +59,35 @@ namespace BrightData.UnitTests.Helper
                 Math<float>.AreApproximatelyEqual(first, tensors[i], maxDifference).Should().BeTrue();
         }
 
+        /// <summary>
+        /// Asserts that the given tensors hold approximately equal values using a combined
+        /// relative + absolute tolerance. Unlike bit-exact comparison, this tolerates the reduced
+        /// precision of GPU tensor-core math (TF32, ~1e-3 relative) versus full float32 on CPU/MKL,
+        /// and stays reliable for near-zero results affected by catastrophic cancellation (where
+        /// bit differences are misleadingly large).
+        /// </summary>
+        /// <param name="tensors">Tensors to compare; the first acts as the reference</param>
+        /// <param name="relativeTolerance">Relative tolerance, applied to the larger magnitude of each pair</param>
+        /// <param name="absoluteTolerance">Absolute tolerance (a floor), covering near-zero results</param>
+        protected static void AssertTensorSegmentsApproximatelyEqual<T>(T[] tensors, float relativeTolerance = 5e-2f, float absoluteTolerance = 1e-1f)
+            where T : IHaveReadOnlyTensorSegment<float>
+        {
+            var reference = tensors[0].ReadOnlySegment;
+            for (var i = 1; i < tensors.Length; i++)
+            {
+                var other = tensors[i].ReadOnlySegment;
+                reference.Size.Should().Be(other.Size, $"tensor {i} has {other.Size} elements but the reference has {reference.Size}");
+                for (uint j = 0; j < reference.Size; j++)
+                {
+                    var expected = reference[j];
+                    var actual = other[j];
+                    var difference = Math.Abs(expected - actual);
+                    var tolerance = absoluteTolerance + relativeTolerance * Math.Max(Math.Abs(expected), Math.Abs(actual));
+                    difference.Should().BeLessThanOrEqualTo(tolerance, $"element {j} of tensor {i}: expected {expected} but got {actual}");
+                }
+            }
+        }
+
         protected static void AssertSameAndThenDispose(params ITensor<float>[] tensors)
         {
             try {

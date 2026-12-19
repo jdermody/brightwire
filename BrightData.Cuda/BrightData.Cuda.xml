@@ -358,13 +358,14 @@
             Manages the bright wire cuda kernels and implements the cuda linear algebra provider
             </summary>
         </member>
-        <member name="M:BrightData.Cuda.CudaProvider.#ctor(BrightData.BrightDataContext,System.String,System.String)">
+        <member name="M:BrightData.Cuda.CudaProvider.#ctor(BrightData.BrightDataContext,System.String,System.String,BrightData.Cuda.CudaToolkit.CuBlasMathMode)">
             <summary>
             Constructor - tries to find most relevant CUDA kernel if none specified
             </summary>
             <param name="context">Bright data context</param>
             <param name="cudaKernelPath">Path to CUDA kernel (optional)</param>
             <param name="cudaDirectory">Path to directory that contains CUDA kernel (optional)</param>
+            <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
             <exception cref="T:System.ArgumentException"></exception>
             <exception cref="T:System.Exception"></exception>
         </member>
@@ -506,24 +507,53 @@
         <member name="M:BrightData.Cuda.CudaTensor4D.ColumnSums">
             <inheritdoc />
         </member>
+        <member name="T:BrightData.Cuda.CudaToolkit.CuBlasMathMode">
+            <summary>
+            cuBLAS math mode, controlling the precision/performance trade-off used by cuBLAS routines
+            (see <c>cublasSetMathMode</c>).
+            </summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.DefaultMath">
+            <summary>Default cuBLAS math mode.</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.TensorOpMath">
+            <summary>Deprecated tensor-op math; same effect as using CUBLAS_COMPUTE_32F_FAST_16F.</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.PedanticMath">
+            <summary>Pedantic arithmetic - strict IEEE compliance; disables tensor-core/TF32 acceleration.</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.Tf32TensorOpMath">
+            <summary>Enable TF32 tensor-core math for single-precision routines (faster, with ~1e-3 reduced precision).</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.EMULATEDBF16X9MATH">
+            <summary>Allow accelerating single precision routines using the BF16x9 algorithm.</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.FP64EMULATEDFIXEDPOINTMATH">
+            <summary>Allow accelerating double precision routines using fixed-point emulation.</summary>
+        </member>
+        <member name="F:BrightData.Cuda.CudaToolkit.CuBlasMathMode.DisallowReducedPrecisionReduction">
+            <summary>Disallow reduced-precision reductions, improving accuracy at a potential speed cost.</summary>
+        </member>
         <member name="T:BrightData.Cuda.ExtensionMethods">
             <summary>
             Provides a GPU based linear algebra provider
             </summary>
         </member>
-        <member name="M:BrightData.Cuda.ExtensionMethods.CreateCudaProvider(BrightData.BrightDataContext,System.String)">
+        <member name="M:BrightData.Cuda.ExtensionMethods.CreateCudaProvider(BrightData.BrightDataContext,System.String,BrightData.Cuda.CudaToolkit.CuBlasMathMode)">
             <summary>
             Creates a linear algebra provider that runs on the GPU
             </summary>
             <param name="context"></param>
             <param name="cudaKernelPath">Path to .cubin or .ptx kernel file (defaults to .ptx file for forward compatibility)</param>
+            <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
         </member>
-        <member name="M:BrightData.Cuda.ExtensionMethods.UseCuda(BrightData.BrightDataContext,System.String)">
+        <member name="M:BrightData.Cuda.ExtensionMethods.UseCuda(BrightData.BrightDataContext,System.String,BrightData.Cuda.CudaToolkit.CuBlasMathMode)">
             <summary>
             Use a CUDA linear algebra provider in this bright data context
             </summary>
             <param name="context"></param>
             <param name="cudaKernelPath">Path to CUDA kernel (optional)</param>
+            <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
             <returns></returns>
         </member>
         <member name="M:BrightData.Cuda.ExtensionMethods.IsCuda(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.Cuda.CudaLinearAlgebraProvider@)">

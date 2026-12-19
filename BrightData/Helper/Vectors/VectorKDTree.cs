@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
@@ -9,6 +9,10 @@ namespace BrightData.Helper.Vectors
 {
     /// <summary>
     /// KD Tree for vectors
+    /// 
+    /// Note: Splits are axis-aligned and search distances are Euclidean. When a different
+    /// distance metric is required, use VectorBallTree with a metric-space distance
+    /// (Euclidean, Manhattan or Angular) instead.
     /// </summary>
     /// <typeparam name="T"></typeparam>
     public class VectorKDTree<T> : IHaveSize, ISupportKnnSearch<T>
@@ -112,6 +116,11 @@ namespace BrightData.Helper.Vectors
         /// </summary>
         public int TreeDepth { get; private set; }
 
+        // NOTE: The index buffer is pre-sized in the constructor to hold exactly Size * 3
+        // uints and exactly Size nodes are created (one per vector), so the buffer never
+        // grows after construction. That is what keeps the spans held by TempNode valid
+        // across the recursive BuildTree calls - do not change the node width (3 uints)
+        // or the pre-sizing without revisiting this assumption.
         TempNode CreateNode(uint vectorIndex)
         {
             var nodeIndex = (uint)_indexBuffer.WrittenCount;
@@ -184,50 +193,60 @@ namespace BrightData.Helper.Vectors
         }
 
         /// <summary>
-        /// Partitions the span in-place using iterative quickselect so that the element
-        /// that would be at the median position ends up there, with smaller elements
-        /// before and larger elements after (sorted by axis value).
+        /// Partitions the span in-place using iterative quickselect (Bentley-McIlroy
+        /// three-way partitioning) so that the element that belongs at the median
+        /// position ends up there, with smaller elements before and larger elements
+        /// after (sorted by axis value). The three-way partition keeps this O(n) even
+        /// when the data contains many duplicate values.
         /// </summary>
         void QuickSelectMedian(Span<uint> indices, int lo, int hi, int axis)
         {
-            while (hi - lo > 1)
+            // hi is exclusive; the element at this rank must end up as the median
+            var target = lo + (hi - lo) / 2;
+            while (lo < hi)
             {
-                // Choose pivot using median-of-three
+                // Choose pivot value using median-of-three to avoid O(n^2) on sorted input
                 var mid = lo + (hi - lo) / 2;
-                var pivot = MedianOfThree(indices, lo, mid, hi - 1, axis);
+                var pivot = Vectors[MedianOfThree(indices, lo, mid, hi - 1, axis)][axis];
 
-                // Partition around pivot (Lomuto-style for stability)
+                // Three-way (Dutch national flag) partition of [lo, hi) around the pivot:
+                // [lo, lt) < pivot, [lt, gt] == pivot, (gt, hi) > pivot
+                var lt = lo;
                 var i = lo;
-                var j = hi - 1;
-
-                while (i <= j)
+                var gt = hi - 1;
+                while (i <= gt)
                 {
-                    while (i <= j && Vectors[indices[i]][axis].CompareTo(Vectors[pivot][axis]) < 0) i++;
-                    while (i <= j && Vectors[indices[j]][axis].CompareTo(Vectors[pivot][axis]) > 0) j--;
-
-                    if (i <= j)
+                    var comparison = Vectors[indices[i]][axis].CompareTo(pivot);
+                    if (comparison < 0)
                     {
-                        // Swap indices[i] and indices[j]
-                        (indices[j], indices[i]) = (indices[i], indices[j]);
+                        (indices[i], indices[lt]) = (indices[lt], indices[i]);
+                        lt++;
                         i++;
-                        j--;
+                    }
+                    else if (comparison > 0)
+                    {
+                        (indices[i], indices[gt]) = (indices[gt], indices[i]);
+                        gt--;
+                    }
+                    else
+                    {
+                        i++;
                     }
                 }
 
-                // Recurse into the smaller partition (iterative)
-                if (j - lo < hi - i)
-                {
-                    hi = j + 1;
-                }
+                // Narrow toward the target rank, or stop when it falls within the block
+                // of elements equal to the pivot (any of them is a valid median)
+                if (target < lt)
+                    hi = lt;
+                else if (target > gt)
+                    lo = gt + 1;
                 else
-                {
-                    lo = i;
-                }
+                    return;
             }
         }
 
         /// <summary>
-        /// Returns the median-of-three pivot index (by axis comparison).
+        /// Returns the vector index of the median-of-three pivot (by axis comparison).
         /// </summary>
         uint MedianOfThree(Span<uint> indices, int a, int b, int c, int axis)
         {

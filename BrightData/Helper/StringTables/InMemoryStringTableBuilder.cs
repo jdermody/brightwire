@@ -23,15 +23,18 @@ namespace BrightData.Helper.StringTables
         /// </summary>
         /// <param name="stringIndexer"></param>
         /// <param name="maxStringSizeInBytes"></param>
-        /// <exception cref="Exception"></exception>
+        /// <exception cref="ArgumentException">Thrown when a string is too large to encode in the buffer</exception>
         [SkipLocalsInit]
         public InMemoryStringTableBuilder(IIndexStrings stringIndexer, int maxStringSizeInBytes = 1024)
         {
             Span<byte> buffer = stackalloc byte[maxStringSizeInBytes];
             foreach (var str in stringIndexer.OrderedStrings) {
                 var offset = (uint)_dataWriter.WrittenCount;
-                if (!Encoding.UTF8.TryGetBytes(str, buffer, out var size))
-                    throw new ArgumentException($"String was too large to encode in {maxStringSizeInBytes:N0} bytes: \"{str[..32]}...\" ({str.Length} characters)");
+                if (!Encoding.UTF8.TryGetBytes(str, buffer, out var size)) {
+                    // clamp the preview so that short strings cannot throw while building the error message
+                    var preview = str[..Math.Min(32, str.Length)];
+                    throw new ArgumentException($"String was too large to encode in {maxStringSizeInBytes:N0} bytes: \"{preview}...\" ({str.Length} characters)");
+                }
                 _dataWriter.Write(buffer[..size]);
                 _stringTable.Write(new OffsetAndSize(offset, (uint)size));
             }
@@ -55,11 +58,11 @@ namespace BrightData.Helper.StringTables
         public string GetString(uint index) => Encoding.UTF8.GetString(GetUtf8(index));
 
         /// <inheritdoc />
-        public string[] GetAll(int maxStringSize)
+        public string[] GetAll(int maxStringSize = 1024)
         {
             var ret = new string[Size];
             for (uint i = 0U, len = Size; i < len; i++)
-                ret[i] = Encoding.UTF8.GetString(GetUtf8(i)[..maxStringSize]);
+                ret[i] = Encoding.UTF8.GetString(GetUtf8(i).TruncateUtf8(maxStringSize));
             return ret;
         }
 

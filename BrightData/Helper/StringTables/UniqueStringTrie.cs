@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.IO;
@@ -15,7 +16,8 @@ namespace BrightData.Helper.StringTables
     /// </summary>
     /// <typeparam name="T"></typeparam>
     /// <remarks>
-    /// Creates a trie from node data
+    /// Creates a trie from node data. Once built, the trie is immutable - searches lazily populate the prefix 
+    /// shortcut table using thread safe operations, so lookups are safe for concurrent use
     /// </remarks>
     /// <param name="data"></param>
     public class UniqueIndexedStringTrie<T>(ReadOnlyMemory<UniqueIndexedStringTrie<T>.NodeData> data) : IHaveDataAsReadOnlyByteSpan
@@ -52,7 +54,7 @@ namespace BrightData.Helper.StringTables
 
         const int PREFIX_SIZE = 5;
         [SkipLocalsInit, InlineArray(PREFIX_SIZE)]
-        struct FixedSizePrefixArray : IComparable<FixedSizePrefixArray>
+        internal struct FixedSizePrefixArray : IComparable<FixedSizePrefixArray>
         {
             public T _ch0;
 
@@ -80,13 +82,17 @@ namespace BrightData.Helper.StringTables
                 return false;
             }
 
-            [SkipLocalsInit]
             public readonly override string ToString()
             {
-                Span<T> buffer = stackalloc T[PREFIX_SIZE];
+                // Span<T>.ToString() returns the type name rather than the contents, so build the string explicitly
+                ReadOnlySpan<T> data = this;
+                if (typeof(T) == typeof(char))
+                    return new string(MemoryMarshal.Cast<T, char>(data));
+
+                var parts = new string[PREFIX_SIZE];
                 for (var i = 0; i < PREFIX_SIZE; i++)
-                    buffer[i] = this[i];
-                return buffer.ToString();
+                    parts[i] = data[i].ToString() ?? string.Empty;
+                return string.Join(", ", parts);
             }
 
             public readonly override int GetHashCode()
@@ -195,7 +201,8 @@ namespace BrightData.Helper.StringTables
         }
 
         readonly ReadOnlyMemory<NodeData> _data = data;
-        readonly Dictionary<FixedSizePrefixArray, int> _prefixes = [];
+        // concurrent dictionary - the prefix shortcut cache is populated lazily during lookups, which may run concurrently
+        readonly ConcurrentDictionary<FixedSizePrefixArray, int> _prefixes = new();
         static readonly NodeData _defaultRoot = new(uint.MaxValue, default, 0, uint.MaxValue);
 
         /// <summary>
@@ -244,7 +251,8 @@ namespace BrightData.Helper.StringTables
                 curr = ref data[characterIndex];
                 str = str[1..];
                 if (hasPrefix && ++count == PREFIX_SIZE)
-                    _prefixes.Add(prefix, characterIndex);
+                    // TryAdd - the cache is best effort and concurrent lookups may race to cache the same prefix
+                    _prefixes.TryAdd(prefix, characterIndex);
             }
 
             if (isValid && curr.ValueIndex != uint.MaxValue) {

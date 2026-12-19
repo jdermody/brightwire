@@ -809,7 +809,10 @@ namespace BrightData.UnitTests
             using var mklTensor1 = _mkl.CreateTensor3D(tensor1);
             using var mklTensor2 = _mkl.CreateTensor4D(data);
             var mkl = mklTensor1.TransposeThisAndMultiply(mklTensor2);
-            AssertSameWithMaxDifference(8, cpu, gpu, mkl);
+            // The GPU runs cublasSgemm in TF32 tensor-core mode (see CudaProvider), which is ~1e-3
+            // less precise than the float32 CPU/MKL paths, so compare with a TF32-aware tolerance
+            // instead of a tight bit-exact difference.
+            AssertTensorSegmentsApproximatelyEqual(new[] { cpu, gpu, mkl });
         }
 
         [Fact]

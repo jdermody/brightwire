@@ -998,9 +998,10 @@ namespace BrightData
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="vectors"></param>
-        /// <param name="distanceMetric"></param>
+        /// <param name="distanceMetric">A metric-space distance (Euclidean, Manhattan or Angular) - ball pruning requires the triangle inequality. Defaults to Euclidean.</param>
         /// <returns></returns>
-        public static ISupportKnnSearch<T> BallTreeSearch<T>(this IReadOnlyVectorStore<T> vectors, DistanceMetric distanceMetric = DistanceMetric.Cosine)
+        /// <exception cref="NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
+        public static ISupportKnnSearch<T> BallTreeSearch<T>(this IReadOnlyVectorStore<T> vectors, DistanceMetric distanceMetric = DistanceMetric.Euclidean)
             where T : unmanaged, IBinaryFloatingPointIeee754<T>, IMinMaxValue<T>
         {
             return new VectorBallTree<T>(vectors, distanceMetric);

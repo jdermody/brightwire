@@ -1,4 +1,4 @@
-using BrightData.Types;
+﻿using BrightData.Types;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -10,9 +10,12 @@ namespace BrightData.Helper.Vectors
     /// <summary>
     /// Creates a ball tree for vectors.
     /// 
-    /// Note: The underlying KD tree uses Euclidean distance for splits.
-    /// For best results, use DistanceMetric.Euclidean. Other metrics may
-    /// produce suboptimal tree structures but will still return correct results.
+    /// Note: The underlying KD tree uses Euclidean distance for its splits, so metrics
+    /// other than Euclidean may produce suboptimal tree structures (more nodes visited
+    /// during search). Ball pruning relies on the triangle inequality, so only metric-space
+    /// distances are supported: DistanceMetric.Euclidean, DistanceMetric.Manhattan and
+    /// DistanceMetric.Angular. Constructing the tree with any other metric throws
+    /// NotSupportedException.
     /// </summary>
     /// <typeparam name="T"></typeparam>
     public class VectorBallTree<T> : IHaveSize, ISupportKnnSearch<T>
@@ -87,11 +90,12 @@ namespace BrightData.Helper.Vectors
 
         /// <summary>
         /// Creates a ball tree from a store of vectors.
-        /// Note: The underlying KD tree uses Euclidean distance for splits.
-        /// For best results, use DistanceMetric.Euclidean.
+        /// Note: Only metric-space distances are supported (Euclidean, Manhattan, Angular)
+        /// because ball pruning relies on the triangle inequality.
         /// </summary>
         /// <param name="vectors"></param>
         /// <param name="distanceMetric"></param>
+        /// <exception cref="NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
         public VectorBallTree(IReadOnlyVectorStore<T> vectors, DistanceMetric distanceMetric)
             : this(new VectorKDTree<T>(vectors), distanceMetric)
         {
@@ -99,14 +103,22 @@ namespace BrightData.Helper.Vectors
 
         /// <summary>
         /// Creates a ball tree from a KD tree.
-        /// Note: The underlying KD tree uses Euclidean distance for splits.
-        /// For best results, use DistanceMetric.Euclidean. Other metrics may
-        /// produce suboptimal tree structures but will still return correct results.
+        /// Note: The underlying KD tree uses Euclidean distance for its splits, so metrics
+        /// other than Euclidean may produce suboptimal tree structures. Ball pruning relies
+        /// on the triangle inequality, so only metric-space distances are supported.
         /// </summary>
         /// <param name="kdTree"></param>
         /// <param name="distanceMetric"></param>
+        /// <exception cref="NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
         public VectorBallTree(VectorKDTree<T> kdTree, DistanceMetric distanceMetric)
         {
+            // Ball pruning (see KnnSearch) lower-bounds the distance to any vector in a ball
+            // with d(query, centroid) - radius, which is only valid when the distance metric
+            // satisfies the triangle inequality. Cosine, squared and inner-product distances
+            // do not, so they are rejected here rather than silently returning wrong results.
+            if (distanceMetric is not (DistanceMetric.Euclidean or DistanceMetric.Manhattan or DistanceMetric.Angular))
+                throw new NotSupportedException($"{distanceMetric} is not a metric-space distance and is not supported by {nameof(VectorBallTree<T>)}. Use {DistanceMetric.Euclidean}, {DistanceMetric.Manhattan} or {DistanceMetric.Angular} instead.");
+
             DistanceMetric = distanceMetric;
             KDTree = kdTree;
             var vectors = kdTree.Vectors;
@@ -127,7 +139,7 @@ namespace BrightData.Helper.Vectors
                 if (vectorIndices.Length > 1)
                 {
                     // Find centroid
-                    var centroidBuilder = SpanAggregator<T>.GetOnlineAverage(vectors.VectorSize);
+                    using var centroidBuilder = SpanAggregator<T>.GetOnlineAverage(vectors.VectorSize);
                     foreach (var index in vectorIndices)
                         centroidBuilder.Add(vectors[index]);
                     var centroid = centroidBuilder.Span;
@@ -238,30 +250,67 @@ namespace BrightData.Helper.Vectors
                 // Check if leaf node
                 bool hasLeft = node.HasLeftBranch;
                 bool hasRight = node.HasRightBranch;
-                T distance;
 
                 if (!hasLeft && !hasRight)
                 {
-                    distance = Vectors[node.VectorIndex].FindDistance(query, DistanceMetric);
-                    if (!T.IsNaN(distance))
-                        results.TryAdd(node.VectorIndex, distance);
+                    var leafDistance = Vectors[node.VectorIndex].FindDistance(query, DistanceMetric);
+                    if (!T.IsNaN(leafDistance))
+                        results.TryAdd(node.VectorIndex, leafDistance);
                     continue;
                 }
 
-                // Check ball radius against query distance from centroid
-                if (results.Size > 0 && node.Centroid.FindDistance(query, DistanceMetric) - node.Radius > results.MaxWeight)
+                // Check ball radius against query distance from centroid. Pruning is only
+                // valid once the result set is full - with a partial set, MaxWeight is not
+                // the MaxSize-th nearest distance and pruning could discard vectors that
+                // belong in the top MaxSize. The bound itself is only a lower bound on the
+                // distances inside the ball because the constructor rejects metrics that do
+                // not satisfy the triangle inequality.
+                if (results.Size == results.MaxSize &&
+                    node.Centroid.FindDistance(query, DistanceMetric) - node.Radius > results.MaxWeight)
                     continue;
 
-                // Query is within the ball
-                distance = Vectors[node.VectorIndex].FindDistance(query, DistanceMetric);
+                // The node's own vector is a member of this ball
+                var distance = Vectors[node.VectorIndex].FindDistance(query, DistanceMetric);
                 if (!T.IsNaN(distance))
                     results.TryAdd(node.VectorIndex, distance);
 
-                if (hasLeft)
+                // Push the farther ball first so that the closer ball is explored first,
+                // which fills (and then prunes against) the result set as early as possible
+                if (hasLeft && hasRight)
+                {
+                    var leftBound = GetLowerBound(node.LeftNodeIndex!.Value, query);
+                    var rightBound = GetLowerBound(node.RightNodeIndex!.Value, query);
+                    if (leftBound <= rightBound)
+                    {
+                        stack.Push(node.RightNodeIndex!.Value);
+                        stack.Push(node.LeftNodeIndex!.Value);
+                    }
+                    else
+                    {
+                        stack.Push(node.LeftNodeIndex!.Value);
+                        stack.Push(node.RightNodeIndex!.Value);
+                    }
+                }
+                else if (hasLeft)
                     stack.Push(node.LeftNodeIndex!.Value);
-                if (hasRight)
+                else
                     stack.Push(node.RightNodeIndex!.Value);
             }
+        }
+
+        /// <summary>
+        /// Returns a lower bound on the distance from the query to any vector within the
+        /// subtree rooted at the specified node. For balls this is d(query, centroid) -
+        /// radius, which is valid because the distance metric satisfies the triangle
+        /// inequality and every vector in the subtree lies within the radius of the
+        /// centroid; for leaf nodes it is the exact distance to the single vector.
+        /// </summary>
+        T GetLowerBound(uint nodeIndex, ReadOnlySpan<T> query)
+        {
+            var node = GetNodeByIndex(nodeIndex);
+            if (!node.HasLeftBranch && !node.HasRightBranch)
+                return Vectors[node.VectorIndex].FindDistance(query, DistanceMetric);
+            return node.Centroid.FindDistance(query, DistanceMetric) - node.Radius;
         }
     }
 }

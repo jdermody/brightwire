@@ -105,6 +105,10 @@ namespace BrightData.Helper
         /// <summary>
         /// Writes an array of arrays to a binary writer
         /// </summary>
+        /// <remarks>
+        /// Only the length of the first inner array is recorded, so all inner arrays must have the same length
+        /// (a rectangular array). Jagged arrays with differing inner lengths are not supported.
+        /// </remarks>
         /// <param name="arrayOfArrays"></param>
         /// <param name="writer"></param>
         /// <typeparam name="T"></typeparam>
@@ -123,6 +127,10 @@ namespace BrightData.Helper
         /// <summary>
         /// Reads an array of arrays from a binary reader
         /// </summary>
+        /// <remarks>
+        /// Reads a rectangular array; all inner arrays are assumed to share the same length, as written by
+        /// the corresponding WriteTo extension method. The two must be used as a pair.
+        /// </remarks>
         /// <typeparam name="T"></typeparam>
         /// <param name="reader"></param>
         /// <returns></returns>

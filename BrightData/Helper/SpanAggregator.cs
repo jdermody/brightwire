@@ -49,6 +49,8 @@ namespace BrightData.Helper
         /// <param name="span"></param>
         public void Add(ReadOnlySpan<T> span)
         {
+            if (span.Length < _delta.Length)
+                throw new ArgumentException($"Span must contain at least {_delta.Length} elements.", nameof(span));
             ++_denominator;
             var existing = _delta.Span;
             for (var i = 0; i < _delta.Length; i++)
@@ -62,6 +64,8 @@ namespace BrightData.Helper
         /// <param name="coefficient"></param>
         public void Add(ReadOnlySpan<T> span, T coefficient)
         {
+            if (span.Length < _delta.Length)
+                throw new ArgumentException($"Span must contain at least {_delta.Length} elements.", nameof(span));
             _denominator += coefficient;
             var existing = _delta.Span;
             for (var i = 0; i < _delta.Length; i++)

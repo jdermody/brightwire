@@ -1,39 +1,57 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Concurrent;
+using System.Collections.Generic;
 
 namespace BrightData.Helper
 {
-	/// <summary>
-	/// Helper class to calculate convolutional indices
-	/// </summary>
-	public static class ConvolutionHelper
-	{
-		readonly record struct Convolution(uint Width, uint Height, uint FilterWidth, uint FilterHeight, uint StrideX, uint StrideY);
-		static readonly Dictionary<Convolution, List<(uint X, uint Y)>> LeftToRightCache = [];
-		static readonly Dictionary<Convolution, List<(uint X, uint Y)>> TopToBottomCache = [];
+    /// <summary>
+    /// Helper class to calculate convolutional indices
+    /// </summary>
+    public static class ConvolutionHelper
+    {
+        readonly record struct Convolution(uint Width, uint Height, uint FilterWidth, uint FilterHeight, uint StrideX, uint StrideY);
+        static readonly ConcurrentDictionary<Convolution, List<(uint X, uint Y)>> LeftToRightCache = new();
+        static readonly ConcurrentDictionary<Convolution, List<(uint X, uint Y)>> TopToBottomCache = new();
 
-		/// <summary>
-		/// Generates convolution indices from left to right
-		/// </summary>
-		/// <param name="width">Input width</param>
-		/// <param name="height">Input height</param>
-		/// <param name="filterWidth">Filter width</param>
-		/// <param name="filterHeight">Filter height</param>
-		/// <param name="xStride">X Stride</param>
-		/// <param name="yStride">Y Stride</param>
-		/// <returns>List of (x, y) indices</returns>
-		public static List<(uint X, uint Y)> LeftToRight(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
-		{
-			var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
-			if (LeftToRightCache.TryGetValue(key, out var ret))
-				return ret;
+        static void Validate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
+        {
+            if (filterWidth > width)
+                throw new ArgumentException($"Filter width ({filterWidth}) cannot exceed the input width ({width}).", nameof(filterWidth));
+            if (filterHeight > height)
+                throw new ArgumentException($"Filter height ({filterHeight}) cannot exceed the input height ({height}).", nameof(filterHeight));
+            if (xStride == 0)
+                throw new ArgumentOutOfRangeException(nameof(xStride), "X stride must be greater than zero.");
+            if (yStride == 0)
+                throw new ArgumentOutOfRangeException(nameof(yStride), "Y stride must be greater than zero.");
+        }
 
-			uint y = 0, x = 0;
-			ret = [];
+        /// <summary>
+        /// Generates convolution indices from left to right
+        /// </summary>
+        /// <param name="width">Input width</param>
+        /// <param name="height">Input height</param>
+        /// <param name="filterWidth">Filter width</param>
+        /// <param name="filterHeight">Filter height</param>
+        /// <param name="xStride">X Stride</param>
+        /// <param name="yStride">Y Stride</param>
+        /// <returns>List of (x, y) indices</returns>
+        public static List<(uint X, uint Y)> LeftToRight(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
+        {
+            Validate(width, height, filterWidth, filterHeight, xStride, yStride);
+            var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
+            return LeftToRightCache.GetOrAdd(key, static k => BuildLeftToRight(k));
+        }
+
+        static List<(uint X, uint Y)> BuildLeftToRight(Convolution key)
+        {
+            var (width, height, filterWidth, filterHeight, xStride, yStride) = key;
+            uint y = 0, x = 0;
+            var ret = new List<(uint X, uint Y)>();
 
             while (y <= height - filterHeight) {
                 ret.Add((x, y));
 
-                // move the window
+                // move the window along the row (horizontal axis uses the x stride)
                 x += xStride;
                 if (x > width - filterWidth) {
                     x = 0;
@@ -41,51 +59,64 @@ namespace BrightData.Helper
                 }
             }
 
-            LeftToRightCache[key] = ret;
-			return ret;
-		}
+            return ret;
+        }
 
-		/// <summary>
-		/// Generates convolution indices from top to bottom
-		/// </summary>
-		/// <param name="width">Input width</param>
-		/// <param name="height">Input height</param>
-		/// <param name="filterWidth">Filter width</param>
-		/// <param name="filterHeight">Filter height</param>
-		/// <param name="xStride">X Stride</param>
-		/// <param name="yStride">Y Stride</param>
-		/// <returns>List of (x, y) indices</returns>
-		public static List<(uint X, uint Y)> TopToBottom(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
-		{
-			var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
-			if (TopToBottomCache.TryGetValue(key, out var ret))
-				return ret;
+        /// <summary>
+        /// Generates convolution indices from top to bottom
+        /// </summary>
+        /// <param name="width">Input width</param>
+        /// <param name="height">Input height</param>
+        /// <param name="filterWidth">Filter width</param>
+        /// <param name="filterHeight">Filter height</param>
+        /// <param name="xStride">X Stride</param>
+        /// <param name="yStride">Y Stride</param>
+        /// <returns>List of (x, y) indices</returns>
+        public static List<(uint X, uint Y)> TopToBottom(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
+        {
+            Validate(width, height, filterWidth, filterHeight, xStride, yStride);
+            var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
+            return TopToBottomCache.GetOrAdd(key, static k => BuildTopToBottom(k));
+        }
 
-			uint y = 0, x = 0;
-			ret = [];
+        static List<(uint X, uint Y)> BuildTopToBottom(Convolution key)
+        {
+            var (width, height, filterWidth, filterHeight, xStride, yStride) = key;
+            uint y = 0, x = 0;
+            var ret = new List<(uint X, uint Y)>();
 
             while (x <= width - filterWidth) {
                 ret.Add((x, y));
 
-                // move the window
-                y += xStride;
+                // move the window down a column (vertical axis uses the y stride)
+                y += yStride;
                 if (y > height - filterHeight) {
                     y = 0;
-                    x += yStride;
+                    // move to the next column (horizontal axis uses the x stride)
+                    x += xStride;
                 }
             }
 
-			TopToBottomCache[key] = ret;
-			return ret;
-		}
+            return ret;
+        }
 
-		/// <inheritdoc />
-		public delegate List<(uint X, uint Y)> ConvolutionalDelegate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride);
+        /// <summary>
+        /// Clears the cached convolution index lists. Call this to release memory when many distinct
+        /// convolution configurations have been generated over the lifetime of the process.
+        /// </summary>
+        public static void Clear()
+        {
+            LeftToRightCache.Clear();
+            TopToBottomCache.Clear();
+        }
 
-		/// <summary>
-		/// Default convolutional direction
-		/// </summary>
+        /// <inheritdoc />
+        public delegate List<(uint X, uint Y)> ConvolutionalDelegate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride);
+
+        /// <summary>
+        /// Default convolutional direction
+        /// </summary>
         // ReSharper disable once InconsistentNaming
         public static readonly ConvolutionalDelegate Default = LeftToRight;
-	}
+    }
 }

@@ -42,8 +42,6 @@ namespace BrightData.Helper
 				return new ToStringConverter<int>((IReadOnlyBuffer<int>)buffer);
 			if(typeCode == TypeCode.Int64)
 				return new ToStringConverter<long>((IReadOnlyBuffer<long>)buffer);
-			if(typeCode == TypeCode.DateTime)
-				return new ToStringConverter<DateTime>((IReadOnlyBuffer<DateTime>)buffer);
 			if(typeCode == TypeCode.UInt16)
 				return new ToStringConverter<ushort>((IReadOnlyBuffer<ushort>)buffer);
 			if(typeCode == TypeCode.UInt32)
@@ -96,8 +94,6 @@ namespace BrightData.Helper
 				return new ConvertToStringFrequencyAnalysis<int>(writeCount);
 			if(typeCode == TypeCode.Int64)
 				return new ConvertToStringFrequencyAnalysis<long>(writeCount);
-			if(typeCode == TypeCode.DateTime)
-				return new ConvertToStringFrequencyAnalysis<DateTime>(writeCount);
 			if(typeCode == TypeCode.UInt16)
 				return new ConvertToStringFrequencyAnalysis<ushort>(writeCount);
 			if(typeCode == TypeCode.UInt32)
@@ -151,8 +147,6 @@ namespace BrightData.Helper
 				return new ToObjectConverter<int>((IReadOnlyBuffer<int>)from);
 			if(typeCode == TypeCode.Int64)
 				return new ToObjectConverter<long>((IReadOnlyBuffer<long>)from);
-			if(typeCode == TypeCode.DateTime)
-				return new ToObjectConverter<DateTime>((IReadOnlyBuffer<DateTime>)from);
 			if(typeCode == TypeCode.UInt16)
 				return new ToObjectConverter<ushort>((IReadOnlyBuffer<ushort>)from);
 			if(typeCode == TypeCode.UInt32)
@@ -1270,8 +1264,6 @@ namespace BrightData.Helper
 				return new IndexedCopyOperation<int>((IReadOnlyBuffer<int>)from, (IAppendToBuffer<int>)to, indices);
 			if(typeCode == TypeCode.Int64)
 				return new IndexedCopyOperation<long>((IReadOnlyBuffer<long>)from, (IAppendToBuffer<long>)to, indices);
-			if(typeCode == TypeCode.DateTime)
-				return new IndexedCopyOperation<DateTime>((IReadOnlyBuffer<DateTime>)from, (IAppendToBuffer<DateTime>)to, indices);
 			if(typeCode == TypeCode.UInt16)
 				return new IndexedCopyOperation<ushort>((IReadOnlyBuffer<ushort>)from, (IAppendToBuffer<ushort>)to, indices);
 			if(typeCode == TypeCode.UInt32)
@@ -1325,8 +1317,6 @@ namespace BrightData.Helper
 				return new BufferCopyOperation<int>((IReadOnlyBuffer<int>)from, (IAppendBlocks<int>)to, onComplete);
 			if(typeCode == TypeCode.Int64)
 				return new BufferCopyOperation<long>((IReadOnlyBuffer<long>)from, (IAppendBlocks<long>)to, onComplete);
-			if(typeCode == TypeCode.DateTime)
-				return new BufferCopyOperation<DateTime>((IReadOnlyBuffer<DateTime>)from, (IAppendBlocks<DateTime>)to, onComplete);
 			if(typeCode == TypeCode.UInt16)
 				return new BufferCopyOperation<ushort>((IReadOnlyBuffer<ushort>)from, (IAppendBlocks<ushort>)to, onComplete);
 			if(typeCode == TypeCode.UInt32)
@@ -1380,8 +1370,6 @@ namespace BrightData.Helper
 				return new SimpleNumericAnalysis<int>((IReadOnlyBuffer<int>)buffer);
 			if(typeCode == TypeCode.Int64)
 				return new SimpleNumericAnalysis<long>((IReadOnlyBuffer<long>)buffer);
-			if(typeCode == TypeCode.DateTime)
-				return new SimpleNumericAnalysis<DateTime>((IReadOnlyBuffer<DateTime>)buffer);
 			if(typeCode == TypeCode.UInt16)
 				return new SimpleNumericAnalysis<ushort>((IReadOnlyBuffer<ushort>)buffer);
 			if(typeCode == TypeCode.UInt32)
@@ -1634,7 +1622,6 @@ namespace BrightData.Helper
 				return new ConvertToSignedByte<string>();
 			throw new NotImplementedException($"Could not create ConvertToSignedByte for type {type}");
         }
-
         internal static ICanConvert ConvertToByte(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
@@ -1666,7 +1653,6 @@ namespace BrightData.Helper
 				return new ConvertToByte<string>();
 			throw new NotImplementedException($"Could not create ConvertToByte for type {type}");
         }
-
         internal static ICanConvert ConvertToUShort(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
@@ -1698,7 +1684,6 @@ namespace BrightData.Helper
 				return new ConvertToUShort<string>();
 			throw new NotImplementedException($"Could not create ConvertToUShort for type {type}");
         }
-
         internal static ICanConvert ConvertToUInt(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
@@ -1730,7 +1715,6 @@ namespace BrightData.Helper
 				return new ConvertToUInt<string>();
 			throw new NotImplementedException($"Could not create ConvertToUInt for type {type}");
         }
-
         internal static ICanConvert ConvertToULong(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
@@ -1762,7 +1746,6 @@ namespace BrightData.Helper
 				return new ConvertToULong<string>();
 			throw new NotImplementedException($"Could not create ConvertToULong for type {type}");
         }
-
         internal static ICanConvert ConvertToString(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
@@ -1818,8 +1801,6 @@ namespace BrightData.Helper
 				return new ColumnFilter<int>(columnIndex, columnType, (IDataTypeSpecification<int>)typeSpecification, nonConformingRowIndices);
 			if(typeCode == TypeCode.Int64)
 				return new ColumnFilter<long>(columnIndex, columnType, (IDataTypeSpecification<long>)typeSpecification, nonConformingRowIndices);
-			if(typeCode == TypeCode.DateTime)
-				return new ColumnFilter<DateTime>(columnIndex, columnType, (IDataTypeSpecification<DateTime>)typeSpecification, nonConformingRowIndices);
 			if(typeCode == TypeCode.UInt16)
 				return new ColumnFilter<ushort>(columnIndex, columnType, (IDataTypeSpecification<ushort>)typeSpecification, nonConformingRowIndices);
 			if(typeCode == TypeCode.UInt32)
@@ -1873,8 +1854,6 @@ namespace BrightData.Helper
 				return new TypedIndexer<int>((IReadOnlyBuffer<int>)buffer);
 			if(typeCode == TypeCode.Int64)
 				return new TypedIndexer<long>((IReadOnlyBuffer<long>)buffer);
-			if(typeCode == TypeCode.DateTime)
-				return new TypedIndexer<DateTime>((IReadOnlyBuffer<DateTime>)buffer);
 			if(typeCode == TypeCode.UInt16)
 				return new TypedIndexer<ushort>((IReadOnlyBuffer<ushort>)buffer);
 			if(typeCode == TypeCode.UInt32)
@@ -1928,8 +1907,6 @@ namespace BrightData.Helper
 				return new OneHotConverter<int>((IReadOnlyBuffer<int>)buffer, (ICanIndex<int>)indexer);
 			if(typeCode == TypeCode.Int64)
 				return new OneHotConverter<long>((IReadOnlyBuffer<long>)buffer, (ICanIndex<long>)indexer);
-			if(typeCode == TypeCode.DateTime)
-				return new OneHotConverter<DateTime>((IReadOnlyBuffer<DateTime>)buffer, (ICanIndex<DateTime>)indexer);
 			if(typeCode == TypeCode.UInt16)
 				return new OneHotConverter<ushort>((IReadOnlyBuffer<ushort>)buffer, (ICanIndex<ushort>)indexer);
 			if(typeCode == TypeCode.UInt32)
@@ -1983,8 +1960,6 @@ namespace BrightData.Helper
 				return new CategoricalIndexConverter<int>((IReadOnlyBuffer<int>)buffer, (ICanIndex<int>)indexer);
 			if(typeCode == TypeCode.Int64)
 				return new CategoricalIndexConverter<long>((IReadOnlyBuffer<long>)buffer, (ICanIndex<long>)indexer);
-			if(typeCode == TypeCode.DateTime)
-				return new CategoricalIndexConverter<DateTime>((IReadOnlyBuffer<DateTime>)buffer, (ICanIndex<DateTime>)indexer);
 			if(typeCode == TypeCode.UInt16)
 				return new CategoricalIndexConverter<ushort>((IReadOnlyBuffer<ushort>)buffer, (ICanIndex<ushort>)indexer);
 			if(typeCode == TypeCode.UInt32)
@@ -2098,8 +2073,6 @@ namespace BrightData.Helper
 				return new CategoricalIndexVectoriser<int>();
 			if(typeCode == TypeCode.Int64)
 				return new CategoricalIndexVectoriser<long>();
-			if(typeCode == TypeCode.DateTime)
-				return new CategoricalIndexVectoriser<DateTime>();
 			if(typeCode == TypeCode.UInt16)
 				return new CategoricalIndexVectoriser<ushort>();
 			if(typeCode == TypeCode.UInt32)
@@ -2152,8 +2125,6 @@ namespace BrightData.Helper
 				return new OneHotVectoriser<int>(maxSize);
 			if(typeCode == TypeCode.Int64)
 				return new OneHotVectoriser<long>(maxSize);
-			if(typeCode == TypeCode.DateTime)
-				return new OneHotVectoriser<DateTime>(maxSize);
 			if(typeCode == TypeCode.UInt16)
 				return new OneHotVectoriser<ushort>(maxSize);
 			if(typeCode == TypeCode.UInt32)

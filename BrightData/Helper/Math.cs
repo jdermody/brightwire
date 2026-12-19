@@ -40,20 +40,6 @@ namespace BrightData.Helper
         public static T Abs(T val) => T.Abs(val);
         public static T Sign(T val) => T.CreateSaturating(T.Sign(val));
 
-        //class EqualityComparer(T tolerance) : IEqualityComparer<T>
-        //{
-        //    public bool Equals(T x, T y)
-        //    {
-        //        return T.Abs(x - y) < tolerance;
-        //    }
-
-        //    public int GetHashCode(T obj)
-        //    {
-        //        return obj.GetHashCode();
-        //    }
-        //}
-        //public static IEqualityComparer<T> GetEqualityComparer(T? tolerance = null) => new EqualityComparer<T>(tolerance ?? AlmostZero);
-
         public static unsafe int FloatToInt32Bits(float f)
         {
             return *((int*)&f);

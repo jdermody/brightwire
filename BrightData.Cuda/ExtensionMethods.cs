@@ -19,7 +19,8 @@ namespace BrightData.Cuda
         /// </summary>
         /// <param name="context"></param>
         /// <param name="cudaKernelPath">Path to .cubin or .ptx kernel file (defaults to .ptx file for forward compatibility)</param>
-        public static CudaProvider CreateCudaProvider(this BrightDataContext context, string? cudaKernelPath = null)
+        /// <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
+        public static CudaProvider CreateCudaProvider(this BrightDataContext context, string? cudaKernelPath = null, CuBlasMathMode mathMode = CuBlasMathMode.Tf32TensorOpMath)
         {
             if (cudaKernelPath != null && !File.Exists(cudaKernelPath))
                 throw new FileNotFoundException($"Could not find cuda kernel at: {cudaKernelPath}");
@@ -35,7 +36,7 @@ namespace BrightData.Cuda
                     throw new Exception($"Could not find the default cuda kernel location ({cudaDirectory}). Are the ptx kernels in BrightData.Cuda/cuda set to 'Copy to Output Directory'?");
             }
 
-            var ret = new CudaProvider(context, cudaKernelPath, cudaDirectory);
+            var ret = new CudaProvider(context, cudaKernelPath, cudaDirectory, mathMode);
             return ret;
         }
 
@@ -44,10 +45,11 @@ namespace BrightData.Cuda
         /// </summary>
         /// <param name="context"></param>
         /// <param name="cudaKernelPath">Path to CUDA kernel (optional)</param>
+        /// <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
         /// <returns></returns>
-        public static CudaLinearAlgebraProvider UseCuda(this BrightDataContext context, string? cudaKernelPath = null)
+        public static CudaLinearAlgebraProvider UseCuda(this BrightDataContext context, string? cudaKernelPath = null, CuBlasMathMode mathMode = CuBlasMathMode.Tf32TensorOpMath)
         {
-            var provider = CreateCudaProvider(context, cudaKernelPath);
+            var provider = CreateCudaProvider(context, cudaKernelPath, mathMode);
             var ret = new CudaLinearAlgebraProvider(context, provider);
             var setLinearAlgebraProvider = (ISetLinearAlgebraProvider<float>)context;
             setLinearAlgebraProvider.LinearAlgebraProvider = ret;

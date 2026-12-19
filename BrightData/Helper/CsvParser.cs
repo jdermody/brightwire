@@ -5,7 +5,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using BrightData.Buffer.Composite;
-using CommunityToolkit.HighPerformance.Buffers;
 
 namespace BrightData.Helper
 {
@@ -211,6 +210,10 @@ namespace BrightData.Helper
         /// <summary>
         /// Parses CSV from a stream reader
         /// </summary>
+        /// <remarks>
+        /// Blank/whitespace-only lines are skipped (they do not produce rows). This differs from the
+        /// string-based Parse overload, which preserves blank lines as empty rows.
+        /// </remarks>
         /// <param name="reader">Stream reader</param>
         /// <param name="maxLines">Max number of lines to read</param>
         /// <param name="ct"></param>
@@ -218,7 +221,6 @@ namespace BrightData.Helper
         public async Task<List<ICompositeBuffer<string>>?> Parse(StreamReader reader, uint maxLines = uint.MaxValue, CancellationToken ct = default)
         {
             var parseState = new ParseState(this);
-            using var buffer = MemoryOwner<char>.Allocate(_blockSize);
             var lineCount = 0;
             while (true)
             {
@@ -230,8 +232,10 @@ namespace BrightData.Helper
 
                 parseState.ParseLine(line);
 
-                // signal progress
-                OnProgress?.Invoke((float)reader.BaseStream.Position / reader.BaseStream.Length);
+                // signal progress (only when the underlying stream length is known and seekable)
+                var stream = reader.BaseStream;
+                if (OnProgress is not null && stream.CanSeek && stream.Length > 0)
+                    OnProgress((float)(stream.Position / (double)stream.Length));
 
                 if (++lineCount == maxLines)
                     break;
@@ -244,6 +248,9 @@ namespace BrightData.Helper
         /// <summary>
         /// Parses CSV from a string
         /// </summary>
+        /// <remarks>
+        /// Unlike the stream-based Parse overload, blank/whitespace-only lines are preserved as empty rows.
+        /// </remarks>
         /// <param name="str">String to parse</param>
         /// <param name="maxLines">Max number of lines to read</param>
         /// <param name="ct"></param>

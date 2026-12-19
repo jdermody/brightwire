@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -9,9 +10,13 @@ namespace BrightData.Helper.StringTables
     /// <summary>
     /// Indexes strings in memory using a dictionary
     /// </summary>
+    /// <remarks>
+    /// Thread safe - lookups are lock free (using a <see cref="ConcurrentDictionary{TKey,TValue}"/> alternate lookup) and 
+    /// index assignment for new strings is serialised under a lock so that indices remain dense
+    /// </remarks>
     public class DictionaryStringIndexer : IIndexStrings
     {
-        readonly Dictionary<string, uint> _index = [];
+        readonly ConcurrentDictionary<string, uint> _index = new();
         readonly Lock _lock = new();
 
         /// <summary>
@@ -36,17 +41,28 @@ namespace BrightData.Helper.StringTables
             Span<char> temp = stackalloc char[str.Length];
             var size = str.Trim().ToLowerInvariant(temp);
 
-            // fast path
+            if (size >= 0)
+                return GetOrAddIndex(temp[..size]);
+
+            // lowercasing expanded past the stack buffer (rare special casing) - fall back to the heap
+            return GetOrAddIndex(str.Trim().ToString().ToLowerInvariant());
+        }
+
+        uint GetOrAddIndex(ReadOnlySpan<char> lowerStr)
+        {
+            // fast path - lock free read
             var lookup = _index.GetAlternateLookup<ReadOnlySpan<char>>();
-            var lowerStr = temp[..size].AsReadOnly();
-            if (!lookup.TryGetValue(lowerStr, out var ret)) {
-                // try to add it in a lock
-                lock (_lock) {
-                    if (!lookup.TryGetValue(lowerStr, out ret) && !lookup.TryAdd(lowerStr, ret = (uint)_index.Count))
-                        throw new ArgumentException($"Not able to add {lowerStr} to dictionary");
-                }
+            if (lookup.TryGetValue(lowerStr, out var ret))
+                return ret;
+
+            // slow path - serialise index assignment under a lock so that indices remain dense
+            lock (_lock) {
+                if (lookup.TryGetValue(lowerStr, out ret))
+                    return ret;
+                if (!lookup.TryAdd(lowerStr, ret = (uint)_index.Count))
+                    throw new ArgumentException($"Not able to add {new string(lowerStr)} to dictionary");
+                return ret;
             }
-            return ret;
         }
 
         /// <summary>

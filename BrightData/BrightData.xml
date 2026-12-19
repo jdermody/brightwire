@@ -658,17 +658,34 @@
         </member>
         <member name="T:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader">
             <summary>
-            Reads from memory
+            Reads from memory.
+            Updates may extend the underlying buffer, matching file-backed reader behavior.
             </summary>
-            <param name="memory"></param>
-            <param name="disposable"></param>
         </member>
-        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.#ctor(System.ReadOnlyMemory{System.Byte},System.IDisposable)">
+        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.#ctor(System.Memory{System.Byte},System.IDisposable)">
             <summary>
-            Reads from memory
+            Creates a memory backed reader
             </summary>
-            <param name="memory"></param>
-            <param name="disposable"></param>
+            <param name="memory">Initial writable view of the underlying buffer</param>
+            <param name="disposable">Optional resource to dispose with the reader</param>
+        </member>
+        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.#ctor(System.Buffers.IMemoryOwner{System.Byte})">
+            <summary>
+            Creates a memory backed reader from an owned memory buffer
+            </summary>
+            <param name="owner">Owner of the underlying buffer</param>
+        </member>
+        <member name="P:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.Size">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.GetBlock(System.UInt32,System.UInt32)">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.Buffer.ByteBlockReaders.MemoryByteBlockReader.Update(System.UInt32,System.ReadOnlyMemory{System.Byte})">
+            <inheritdoc />
         </member>
         <member name="T:BrightData.Buffer.ByteBlockReaders.StreamByteBlockReader">
             <summary>
@@ -1791,10 +1808,20 @@
             Column oriented data table
             </summary>
         </member>
+        <member name="M:BrightData.DataTable.ColumnOrientedDataTable.Load(BrightData.BrightDataContext,BrightData.IByteBlockReader)">
+            <summary>
+            Loads a data table, validating the header and all declared regions against the source size
+            </summary>
+            <param name="context"></param>
+            <param name="reader"></param>
+            <returns></returns>
+            <exception cref="T:System.IO.InvalidDataException">Thrown if the source does not contain a well formed data table</exception>
+        </member>
         <member name="M:BrightData.DataTable.ColumnOrientedDataTable.PersistMetaData">
             <summary>
-            Saves current meta data into the underlying stream
+            Saves current meta data into the underlying source
             </summary>
+            <returns></returns>
         </member>
         <member name="T:BrightData.DataTable.ColumnOrientedDataTableBuilder">
             <summary>
@@ -2310,10 +2337,15 @@
             <summary>
             Gets a value from the row
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="columnIndex"></param>
-            <returns></returns>
-            <exception cref="T:System.InvalidCastException"></exception>
+            <typeparam name="T">Type to retrieve</typeparam>
+            <param name="columnIndex">Column index</param>
+            <returns>The value, converted to T if necessary</returns>
+            <exception cref="T:System.InvalidCastException">Thrown if the stored value is null or cannot be converted to T</exception>
+            <remarks>
+            Conversion uses <see cref="M:System.Convert.ChangeType(System.Object,System.Type)"/>, which only supports types implementing
+            <see cref="T:System.IConvertible"/> - target types outside that set (e.g. enums or plain structs) must match the
+            stored type exactly or an <see cref="T:System.InvalidCastException"/> is thrown.
+            </remarks>
         </member>
         <member name="M:BrightData.DataTable.Rows.TableRowBase.GetMany``1(System.UInt32[])">
             <summary>
@@ -3353,6 +3385,16 @@
             <param name="buffer"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightData.ExtensionMethods.ConvertToBuffer``1(BrightData.IReadOnlyBuffer)">
+            <summary>
+            Converts a buffer to the specified type, reusing the buffer when it already matches the target type.
+            Supports object and string conversions as well as numeric-to-numeric conversions.
+            </summary>
+            <typeparam name="T">Target type</typeparam>
+            <param name="buffer">Buffer to convert</param>
+            <returns>A buffer of type T</returns>
+            <exception cref="T:System.NotImplementedException">Thrown if the buffer cannot be converted to T</exception>
+        </member>
         <member name="M:BrightData.ExtensionMethods.ConvertWith(BrightData.IReadOnlyBuffer,BrightData.ICanConvert)">
             <summary>
             Converts the buffer to another type via a converter
@@ -3954,8 +3996,9 @@
             </summary>
             <typeparam name="T"></typeparam>
             <param name="vectors"></param>
-            <param name="distanceMetric"></param>
+            <param name="distanceMetric">A metric-space distance (Euclidean, Manhattan or Angular) - ball pruning requires the triangle inequality. Defaults to Euclidean.</param>
             <returns></returns>
+            <exception cref="T:System.NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
         </member>
         <member name="M:BrightData.ExtensionMethods.BinarySearch``2(System.Collections.Generic.SortedList{``0,``1},``0,System.Func{``0,``0,System.Int32})">
             <summary>
@@ -4839,7 +4882,7 @@
             Create a categorical distribution
             </summary>
             <param name="context"></param>
-            <param name="categoricalValues"></param>
+            <param name="categoricalValues">Non-negative weights; at least one value is required and the total must be positive</param>
             <returns></returns>
         </member>
         <member name="M:BrightData.ExtensionMethods.CreateContinuousDistribution``1(BrightData.BrightDataContext,System.Nullable{``0},System.Nullable{``0})">
@@ -4874,7 +4917,7 @@
             Create an exponential distribution
             </summary>
             <param name="context"></param>
-            <param name="lambda"></param>
+            <param name="lambda">Rate parameter (mean of the distribution is 1 / lambda); must be positive</param>
             <returns></returns>
         </member>
         <member name="F:BrightData.ExtensionMethods.NumericsVectorSize">
@@ -7182,21 +7225,21 @@
             Bernoulli distribution - https://en.wikipedia.org/wiki/Bernoulli_distribution
             </summary>
             <param name="context"></param>
-            <param name="probability"></param>
+            <param name="probability">Chance of sampling 1; must be between 0 and 1 (inclusive)</param>
         </member>
         <member name="M:BrightData.Distribution.BernoulliDistribution.#ctor(BrightData.BrightDataContext,System.Single)">
             <summary>
             Bernoulli distribution - https://en.wikipedia.org/wiki/Bernoulli_distribution
             </summary>
             <param name="context"></param>
-            <param name="probability"></param>
+            <param name="probability">Chance of sampling 1; must be between 0 and 1 (inclusive)</param>
         </member>
         <member name="T:BrightData.Distribution.BinomialDistribution">
             <summary>
             Binomial distribution - https://en.wikipedia.org/wiki/Binomial_distribution
             </summary>
             <param name="context"></param>
-            <param name="probability"></param>
+            <param name="probability">Chance of success per trial; must be between 0 and 1 (inclusive)</param>
             <param name="numTrials"></param>
         </member>
         <member name="M:BrightData.Distribution.BinomialDistribution.#ctor(BrightData.BrightDataContext,System.Single,System.UInt32)">
@@ -7204,7 +7247,7 @@
             Binomial distribution - https://en.wikipedia.org/wiki/Binomial_distribution
             </summary>
             <param name="context"></param>
-            <param name="probability"></param>
+            <param name="probability">Chance of success per trial; must be between 0 and 1 (inclusive)</param>
             <param name="numTrials"></param>
         </member>
         <member name="T:BrightData.Distribution.CategoricalDistribution">
@@ -7235,13 +7278,35 @@
             Discrete uniform distribution - https://en.wikipedia.org/wiki/Discrete_uniform_distribution
             </summary>
         </member>
+        <member name="T:BrightData.Distribution.ExponentialDistribution`1">
+            <summary>
+            Exponential distribution - https://en.wikipedia.org/wiki/Exponential_distribution
+            </summary>
+            <remarks>
+            Lambda is the <i>rate</i> parameter (lambda), so the mean of the distribution is 1 / lambda.
+            The inverse-CDF method samples -ln(U) / lambda for U uniform on (0, 1].
+            </remarks>
+            <param name="context"></param>
+            <param name="lambda">Rate parameter; must be positive (defaults to 1 if null)</param>
+        </member>
+        <member name="M:BrightData.Distribution.ExponentialDistribution`1.#ctor(BrightData.BrightDataContext,System.Nullable{`0})">
+            <summary>
+            Exponential distribution - https://en.wikipedia.org/wiki/Exponential_distribution
+            </summary>
+            <remarks>
+            Lambda is the <i>rate</i> parameter (lambda), so the mean of the distribution is 1 / lambda.
+            The inverse-CDF method samples -ln(U) / lambda for U uniform on (0, 1].
+            </remarks>
+            <param name="context"></param>
+            <param name="lambda">Rate parameter; must be positive (defaults to 1 if null)</param>
+        </member>
         <member name="T:BrightData.Distribution.NormalDistribution`1">
             <summary>
             Normal distribution - https://en.wikipedia.org/wiki/Normal_distribution
             </summary>
             <param name="context"></param>
             <param name="mean"></param>
-            <param name="stdDev"></param>
+            <param name="stdDev">Standard deviation; must be non-negative (defaults to 1 if null)</param>
         </member>
         <member name="M:BrightData.Distribution.NormalDistribution`1.#ctor(BrightData.BrightDataContext,System.Nullable{`0},System.Nullable{`0})">
             <summary>
@@ -7249,7 +7314,7 @@
             </summary>
             <param name="context"></param>
             <param name="mean"></param>
-            <param name="stdDev"></param>
+            <param name="stdDev">Standard deviation; must be non-negative (defaults to 1 if null)</param>
         </member>
         <member name="T:BrightData.Helper.ConsoleProgressNotification">
             <summary>
@@ -7315,6 +7380,12 @@
             <param name="yStride">Y Stride</param>
             <returns>List of (x, y) indices</returns>
         </member>
+        <member name="M:BrightData.Helper.ConvolutionHelper.Clear">
+            <summary>
+            Clears the cached convolution index lists. Call this to release memory when many distinct
+            convolution configurations have been generated over the lifetime of the process.
+            </summary>
+        </member>
         <member name="T:BrightData.Helper.ConvolutionHelper.ConvolutionalDelegate">
             <inheritdoc />
         </member>
@@ -7355,6 +7426,10 @@
             <summary>
             Parses CSV from a stream reader
             </summary>
+            <remarks>
+            Blank/whitespace-only lines are skipped (they do not produce rows). This differs from the
+            string-based Parse overload, which preserves blank lines as empty rows.
+            </remarks>
             <param name="reader">Stream reader</param>
             <param name="maxLines">Max number of lines to read</param>
             <param name="ct"></param>
@@ -7364,6 +7439,9 @@
             <summary>
             Parses CSV from a string
             </summary>
+            <remarks>
+            Unlike the stream-based Parse overload, blank/whitespace-only lines are preserved as empty rows.
+            </remarks>
             <param name="str">String to parse</param>
             <param name="maxLines">Max number of lines to read</param>
             <param name="ct"></param>
@@ -7579,6 +7657,10 @@
             <summary>
             Writes an array of arrays to a binary writer
             </summary>
+            <remarks>
+            Only the length of the first inner array is recorded, so all inner arrays must have the same length
+            (a rectangular array). Jagged arrays with differing inner lengths are not supported.
+            </remarks>
             <param name="arrayOfArrays"></param>
             <param name="writer"></param>
             <typeparam name="T"></typeparam>
@@ -7587,6 +7669,10 @@
             <summary>
             Reads an array of arrays from a binary reader
             </summary>
+            <remarks>
+            Reads a rectangular array; all inner arrays are assumed to share the same length, as written by
+            the corresponding WriteTo extension method. The two must be used as a pair.
+            </remarks>
             <typeparam name="T"></typeparam>
             <param name="reader"></param>
             <returns></returns>
@@ -7700,6 +7786,10 @@
             <summary>
             Indexes strings in memory using a dictionary
             </summary>
+            <remarks>
+            Thread safe - lookups are lock free (using a <see cref="T:System.Collections.Concurrent.ConcurrentDictionary`2"/> alternate lookup) and 
+            index assignment for new strings is serialised under a lock so that indices remain dense
+            </remarks>
         </member>
         <member name="M:BrightData.Helper.StringTables.DictionaryStringIndexer.#ctor(System.String[])">
             <summary>
@@ -7735,7 +7825,7 @@
             </summary>
             <param name="stringIndexer"></param>
             <param name="maxStringSizeInBytes"></param>
-            <exception cref="T:System.Exception"></exception>
+            <exception cref="T:System.ArgumentException">Thrown when a string is too large to encode in the buffer</exception>
         </member>
         <member name="M:BrightData.Helper.StringTables.InMemoryStringTableBuilder.Dispose">
             <inheritdoc />
@@ -7762,12 +7852,22 @@
             <summary>
             A string indexer that provides an overflow buffer to index strings that are not represented in an underlying string indexer
             </summary>
+            <remarks>
+            Strings that the underlying indexer does not contain are added to an overflow dictionary and indexed after the 
+            underlying indexer's strings - the underlying indexer must therefore have a fixed size (such as a frozen dictionary 
+            indexer created from a string table)
+            </remarks>
             <param name="indexer">Underlying string indexer</param>
         </member>
         <member name="M:BrightData.Helper.StringTables.StringIndexerWithOverflow.#ctor(BrightData.IIndexStrings)">
             <summary>
             A string indexer that provides an overflow buffer to index strings that are not represented in an underlying string indexer
             </summary>
+            <remarks>
+            Strings that the underlying indexer does not contain are added to an overflow dictionary and indexed after the 
+            underlying indexer's strings - the underlying indexer must therefore have a fixed size (such as a frozen dictionary 
+            indexer created from a string table)
+            </remarks>
             <param name="indexer">Underlying string indexer</param>
         </member>
         <member name="P:BrightData.Helper.StringTables.StringIndexerWithOverflow.Size">
@@ -7833,9 +7933,8 @@
             Creates a string indexer
             </summary>
             <param name="type">Type of string indexer to create</param>
-            <param name="maxStringSize">Max string size to index</param>
+            <param name="maxStringSize">Expected maximum string size - the decode buffers are grown automatically if the table contains larger strings</param>
             <returns></returns>
-            <exception cref="T:System.Exception"></exception>
             <exception cref="T:System.NotImplementedException"></exception>
         </member>
         <member name="M:BrightData.Helper.StringTables.StringTable.GetStringIndexer(System.Func{System.ReadOnlySpan{System.Char},System.ReadOnlySpan{System.Int32}},System.Int32)">
@@ -7843,8 +7942,29 @@
             Creates a string indexer from a tokenizer (characters are mapped to a series of integers, for example from Byte Pair Encoding)
             </summary>
             <param name="tokenizer"></param>
-            <param name="maxStringSize"></param>
+            <param name="maxStringSize">Expected maximum string size - the decode buffer is grown automatically if the table contains larger strings</param>
             <returns></returns>
+        </member>
+        <member name="M:BrightData.Helper.StringTables.StringTable.GetDecodeBufferSize(System.Int32)">
+            <summary>
+            Returns a buffer size that is guaranteed to hold the decode of the largest string in the table - 
+            a utf-8 string never decodes to more characters than it has bytes
+            </summary>
+            <param name="maxStringSize">Expected maximum string size</param>
+        </member>
+        <member name="T:BrightData.Helper.StringTables.StringTablesHelper">
+            <summary>
+            Internal helpers for the string table types
+            </summary>
+        </member>
+        <member name="M:BrightData.Helper.StringTables.StringTablesHelper.TruncateUtf8(System.ReadOnlySpan{System.Byte},System.Int32)">
+            <summary>
+            Truncates utf-8 encoded data to at most <paramref name="maxBytes"/> bytes, stepping back over continuation 
+            bytes so that a multi-byte character is never split by the truncation
+            </summary>
+            <param name="utf8">Utf-8 encoded data</param>
+            <param name="maxBytes">Maximum number of bytes to return</param>
+            <returns>A span of at most maxBytes bytes, ending on a character boundary</returns>
         </member>
         <member name="M:BrightData.Helper.StringTables.TrieStringIndexer.GetIndex(System.ReadOnlySpan{System.Char})">
             <inheritdoc />
@@ -7864,7 +7984,8 @@
             </summary>
             <typeparam name="T"></typeparam>
             <remarks>
-            Creates a trie from node data
+            Creates a trie from node data. Once built, the trie is immutable - searches lazily populate the prefix 
+            shortcut table using thread safe operations, so lookups are safe for concurrent use
             </remarks>
             <param name="data"></param>
         </member>
@@ -7874,7 +7995,8 @@
             </summary>
             <typeparam name="T"></typeparam>
             <remarks>
-            Creates a trie from node data
+            Creates a trie from node data. Once built, the trie is immutable - searches lazily populate the prefix 
+            shortcut table using thread safe operations, so lookups are safe for concurrent use
             </remarks>
             <param name="data"></param>
         </member>
@@ -7992,6 +8114,14 @@
         </member>
         <member name="M:BrightData.Helper.ThreadSafeHashSet`1.Dispose">
             <inheritdoc />
+        </member>
+        <member name="M:BrightData.Helper.ThreadSafeHashSet`1.Snapshot(System.Collections.Generic.IEnumerable{`0})">
+            <summary>
+            Materialises an enumerable into a snapshot that can be enumerated without re-entering this
+            instance's lock. This avoids deadlock/throw under the NoRecursion lock policy when the source
+            is this same set (or another ThreadSafeHashSet) whose enumeration would re-acquire a lock.
+            Collections that are already safely enumerable (IReadOnlyList) are used directly.
+            </summary>
         </member>
         <member name="M:BrightData.Helper.ThreadSafeHashSet`1.Add(`0)">
             <summary>
@@ -8164,9 +8294,12 @@
             <summary>
             Creates a ball tree for vectors.
             
-            Note: The underlying KD tree uses Euclidean distance for splits.
-            For best results, use DistanceMetric.Euclidean. Other metrics may
-            produce suboptimal tree structures but will still return correct results.
+            Note: The underlying KD tree uses Euclidean distance for its splits, so metrics
+            other than Euclidean may produce suboptimal tree structures (more nodes visited
+            during search). Ball pruning relies on the triangle inequality, so only metric-space
+            distances are supported: DistanceMetric.Euclidean, DistanceMetric.Manhattan and
+            DistanceMetric.Angular. Constructing the tree with any other metric throws
+            NotSupportedException.
             </summary>
             <typeparam name="T"></typeparam>
         </member>
@@ -8232,21 +8365,23 @@
         <member name="M:BrightData.Helper.Vectors.VectorBallTree`1.#ctor(BrightData.IReadOnlyVectorStore{`0},BrightData.DistanceMetric)">
             <summary>
             Creates a ball tree from a store of vectors.
-            Note: The underlying KD tree uses Euclidean distance for splits.
-            For best results, use DistanceMetric.Euclidean.
+            Note: Only metric-space distances are supported (Euclidean, Manhattan, Angular)
+            because ball pruning relies on the triangle inequality.
             </summary>
             <param name="vectors"></param>
             <param name="distanceMetric"></param>
+            <exception cref="T:System.NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
         </member>
         <member name="M:BrightData.Helper.Vectors.VectorBallTree`1.#ctor(BrightData.Helper.Vectors.VectorKDTree{`0},BrightData.DistanceMetric)">
             <summary>
             Creates a ball tree from a KD tree.
-            Note: The underlying KD tree uses Euclidean distance for splits.
-            For best results, use DistanceMetric.Euclidean. Other metrics may
-            produce suboptimal tree structures but will still return correct results.
+            Note: The underlying KD tree uses Euclidean distance for its splits, so metrics
+            other than Euclidean may produce suboptimal tree structures. Ball pruning relies
+            on the triangle inequality, so only metric-space distances are supported.
             </summary>
             <param name="kdTree"></param>
             <param name="distanceMetric"></param>
+            <exception cref="T:System.NotSupportedException">Thrown when the distance metric does not satisfy the triangle inequality.</exception>
         </member>
         <member name="P:BrightData.Helper.Vectors.VectorBallTree`1.DistanceMetric">
             <summary>
@@ -8298,9 +8433,22 @@
             Iterative KNN search using a dynamic stack to handle trees of any depth.
             </summary>
         </member>
+        <member name="M:BrightData.Helper.Vectors.VectorBallTree`1.GetLowerBound(System.UInt32,System.ReadOnlySpan{`0})">
+            <summary>
+            Returns a lower bound on the distance from the query to any vector within the
+            subtree rooted at the specified node. For balls this is d(query, centroid) -
+            radius, which is valid because the distance metric satisfies the triangle
+            inequality and every vector in the subtree lies within the radius of the
+            centroid; for leaf nodes it is the exact distance to the single vector.
+            </summary>
+        </member>
         <member name="T:BrightData.Helper.Vectors.VectorKDTree`1">
             <summary>
             KD Tree for vectors
+            
+            Note: Splits are axis-aligned and search distances are Euclidean. When a different
+            distance metric is required, use VectorBallTree with a metric-space distance
+            (Euclidean, Manhattan or Angular) instead.
             </summary>
             <typeparam name="T"></typeparam>
         </member>
@@ -8380,14 +8528,16 @@
         </member>
         <member name="M:BrightData.Helper.Vectors.VectorKDTree`1.QuickSelectMedian(System.Span{System.UInt32},System.Int32,System.Int32,System.Int32)">
             <summary>
-            Partitions the span in-place using iterative quickselect so that the element
-            that would be at the median position ends up there, with smaller elements
-            before and larger elements after (sorted by axis value).
+            Partitions the span in-place using iterative quickselect (Bentley-McIlroy
+            three-way partitioning) so that the element that belongs at the median
+            position ends up there, with smaller elements before and larger elements
+            after (sorted by axis value). The three-way partition keeps this O(n) even
+            when the data contains many duplicate values.
             </summary>
         </member>
         <member name="M:BrightData.Helper.Vectors.VectorKDTree`1.MedianOfThree(System.Span{System.UInt32},System.Int32,System.Int32,System.Int32,System.Int32)">
             <summary>
-            Returns the median-of-three pivot index (by axis comparison).
+            Returns the vector index of the median-of-three pivot (by axis comparison).
             </summary>
         </member>
         <member name="M:BrightData.Helper.Vectors.VectorKDTree`1.GetNodeByIndex(System.UInt32)">
@@ -8716,7 +8866,8 @@
         </member>
         <member name="M:BrightData.IIndexStrings.GetIndex(System.ReadOnlySpan{System.Char})">
             <summary>
-            Returns the index for a string
+            Returns the index for a string. Implementations normalise the string (trim whitespace and convert to 
+            lowercase) before looking it up. Indexers that do not add missing strings return <see cref="F:System.UInt32.MaxValue"/>
             </summary>
             <param name="str"></param>
             <returns></returns>
@@ -8764,7 +8915,7 @@
             <summary>
             Gets all strings
             </summary>
-            <param name="maxStringSize">Max string size</param>
+            <param name="maxStringSize">Maximum number of bytes to return per string - longer strings are truncated on a character boundary</param>
             <returns></returns>
         </member>
         <member name="T:BrightData.INotifyOperationProgress">
@@ -9623,6 +9774,7 @@
             <summary>
             Persists changes in the metadata to the underlying storage
             </summary>
+            <returns></returns>
         </member>
         <member name="M:BrightData.IDataTable.GetColumn(System.UInt32)">
             <summary>

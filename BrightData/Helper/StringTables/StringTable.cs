@@ -57,7 +57,7 @@ namespace BrightData.Helper.StringTables
 
             var ret = new string[Size];
             for (var i = 0U; i < Size; i++)
-                ret[i] = Encoding.UTF8.GetString(span[(int)i].GetSpan(dataSpan));
+                ret[i] = Encoding.UTF8.GetString(span[(int)i].GetSpan(dataSpan).TruncateUtf8(maxStringSize));
             return ret;
         }
 
@@ -68,11 +68,10 @@ namespace BrightData.Helper.StringTables
         /// Creates a string indexer
         /// </summary>
         /// <param name="type">Type of string indexer to create</param>
-        /// <param name="maxStringSize">Max string size to index</param>
+        /// <param name="maxStringSize">Expected maximum string size - the decode buffers are grown automatically if the table contains larger strings</param>
         /// <returns></returns>
-        /// <exception cref="Exception"></exception>
         /// <exception cref="NotImplementedException"></exception>
-        public Task<IIndexStrings> GetStringIndexer(StringIndexType type = StringIndexType.Dictionary, int maxStringSize = 1024)
+        public IIndexStrings GetStringIndexer(StringIndexType type = StringIndexType.Dictionary, int maxStringSize = 1024)
         {
             var span = stringTable.Span;
             var dataSpan = stringData.Span;
@@ -83,7 +82,7 @@ namespace BrightData.Helper.StringTables
                     break;
                 }
                 case StringIndexType.Trie: {
-                    using var buffer = SpanOwner<char>.Allocate(maxStringSize);
+                    using var buffer = SpanOwner<char>.Allocate(GetDecodeBufferSize(maxStringSize));
                     var bufferSpan = buffer.Span;
                     var trieBuilder = new UniqueIndexedStringTrie<char>.Builder();
                     for (var i = 0U; i < Size; i++) {
@@ -98,19 +97,19 @@ namespace BrightData.Helper.StringTables
                     throw new NotImplementedException(type.ToString());
             }
 
-            return Task.FromResult(ret);
+            return ret;
         }
 
         /// <summary>
         /// Creates a string indexer from a tokenizer (characters are mapped to a series of integers, for example from Byte Pair Encoding)
         /// </summary>
         /// <param name="tokenizer"></param>
-        /// <param name="maxStringSize"></param>
+        /// <param name="maxStringSize">Expected maximum string size - the decode buffer is grown automatically if the table contains larger strings</param>
         /// <returns></returns>
-        public Task<IIndexStrings> GetStringIndexer(Func<ReadOnlySpan<char>, ReadOnlySpan<int>> tokenizer, int maxStringSize = 1024)
+        public IIndexStrings GetStringIndexer(Func<ReadOnlySpan<char>, ReadOnlySpan<int>> tokenizer, int maxStringSize = 1024)
         {
             // build the tokenized trie
-            using var buffer = SpanOwner<char>.Allocate(maxStringSize);
+            using var buffer = SpanOwner<char>.Allocate(GetDecodeBufferSize(maxStringSize));
             var bufferSpan = buffer.Span;
             var span = stringTable.Span;
             var dataSpan = stringData.Span;
@@ -121,8 +120,22 @@ namespace BrightData.Helper.StringTables
                 trieBuilder.Add(tokenizer(bufferSpan[..bufferSize]), i);
             }
 
-            IIndexStrings ret = new TokenizedTrieStringIndexer(trieBuilder.Build(), this, tokenizer);
-            return Task.FromResult(ret);
+            return new TokenizedTrieStringIndexer(trieBuilder.Build(), this, tokenizer);
+        }
+
+        /// <summary>
+        /// Returns a buffer size that is guaranteed to hold the decode of the largest string in the table - 
+        /// a utf-8 string never decodes to more characters than it has bytes
+        /// </summary>
+        /// <param name="maxStringSize">Expected maximum string size</param>
+        int GetDecodeBufferSize(int maxStringSize)
+        {
+            var span = stringTable.Span;
+            var size = maxStringSize;
+            for (var i = 0; i < span.Length; i++)
+                if (span[i].Size > (uint)size)
+                    size = (int)span[i].Size;
+            return size;
         }
     }
 }

@@ -1,6 +1,7 @@
 ﻿using System;
 using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using BrightData.LinearAlgebra.ReadOnly;
 using BrightData.Types;
 
@@ -55,6 +56,22 @@ namespace BrightData.Helper
                 case TypeCode.SByte:
                     var sb = reader.ReadSByte();
                     return __refvalue(__makeref(sb), T);
+
+                case TypeCode.Byte:
+                    var byt = reader.ReadByte();
+                    return __refvalue(__makeref(byt), T);
+
+                case TypeCode.UInt16:
+                    var uShort = reader.ReadUInt16();
+                    return __refvalue(__makeref(uShort), T);
+
+                case TypeCode.UInt32:
+                    var uInt = reader.ReadUInt32();
+                    return __refvalue(__makeref(uInt), T);
+
+                case TypeCode.UInt64:
+                    var uLong = reader.ReadUInt64();
+                    return __refvalue(__makeref(uLong), T);
 
                 case TypeCode.Boolean:
                     var b = reader.ReadBoolean();
@@ -147,6 +164,22 @@ namespace BrightData.Helper
                 var ret = ReadStructs<sbyte>(len, reader);
                 return __refvalue(__makeref(ret), T[]);
             }
+            if (typeCode == TypeCode.Byte) {
+                var ret = ReadStructs<byte>(len, reader);
+                return __refvalue(__makeref(ret), T[]);
+            }
+            if (typeCode == TypeCode.UInt16) {
+                var ret = ReadStructs<ushort>(len, reader);
+                return __refvalue(__makeref(ret), T[]);
+            }
+            if (typeCode == TypeCode.UInt32) {
+                var ret = ReadStructs<uint>(len, reader);
+                return __refvalue(__makeref(ret), T[]);
+            }
+            if (typeCode == TypeCode.UInt64) {
+                var ret = ReadStructs<ulong>(len, reader);
+                return __refvalue(__makeref(ret), T[]);
+            }
             if (typeCode == TypeCode.Boolean) {
                 // TODO: encode as bits?
                 var ret = ReadStructs<bool>(len, reader);
@@ -231,6 +264,14 @@ namespace BrightData.Helper
                 writer.Write(__refvalue(valRef, short));
             else if (typeOfT == typeof(sbyte))
                 writer.Write(__refvalue(valRef, sbyte));
+            else if (typeOfT == typeof(byte))
+                writer.Write(__refvalue(valRef, byte));
+            else if (typeOfT == typeof(ushort))
+                writer.Write(__refvalue(valRef, ushort));
+            else if (typeOfT == typeof(uint))
+                writer.Write(__refvalue(valRef, uint));
+            else if (typeOfT == typeof(ulong))
+                writer.Write(__refvalue(valRef, ulong));
             else if (typeOfT == typeof(bool))
                 writer.Write(__refvalue(valRef, bool));
             else if (typeOfT == typeof(DateTime))
@@ -264,6 +305,9 @@ namespace BrightData.Helper
             var typeOfT = typeof(T);
             var typeCode = Type.GetTypeCode(typeOfT);
             var len = (uint)values.Length;
+            // guard against int overflow when computing the raw byte span for large value-type arrays
+            if (typeOfT.IsValueType && (long)len * Unsafe.SizeOf<T>() > int.MaxValue)
+                throw new ArgumentException($"Array of {typeOfT} with {values.Length} elements is too large to serialise in a single block.", nameof(values));
             writer.Write(len);
 
             if (typeCode == TypeCode.String) {
@@ -297,6 +341,22 @@ namespace BrightData.Helper
             } else if (typeCode == TypeCode.SByte) {
                 fixed (sbyte* ptr = __refvalue(__makeref(values), sbyte[])) {
                     writer.Write(new ReadOnlySpan<byte>(ptr, (int)len * sizeof(sbyte)));
+                }
+            } else if (typeCode == TypeCode.Byte) {
+                fixed (byte* ptr = __refvalue(__makeref(values), byte[])) {
+                    writer.Write(new ReadOnlySpan<byte>(ptr, (int)len * sizeof(byte)));
+                }
+            } else if (typeCode == TypeCode.UInt16) {
+                fixed (ushort* ptr = __refvalue(__makeref(values), ushort[])) {
+                    writer.Write(new ReadOnlySpan<byte>(ptr, (int)len * sizeof(ushort)));
+                }
+            } else if (typeCode == TypeCode.UInt32) {
+                fixed (uint* ptr = __refvalue(__makeref(values), uint[])) {
+                    writer.Write(new ReadOnlySpan<byte>(ptr, (int)len * sizeof(uint)));
+                }
+            } else if (typeCode == TypeCode.UInt64) {
+                fixed (ulong* ptr = __refvalue(__makeref(values), ulong[])) {
+                    writer.Write(new ReadOnlySpan<byte>(ptr, (int)len * sizeof(ulong)));
                 }
             } else if (typeCode == TypeCode.Boolean) {
                 // TODO: encode as bits?

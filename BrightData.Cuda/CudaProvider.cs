@@ -150,9 +150,10 @@ namespace BrightData.Cuda
 		/// <param name="context">Bright data context</param>
 		/// <param name="cudaKernelPath">Path to CUDA kernel (optional)</param>
 		/// <param name="cudaDirectory">Path to directory that contains CUDA kernel (optional)</param>
+		/// <param name="mathMode">cuBLAS math mode controlling the precision/performance trade-off for GPU routines (defaults to TF32 tensor-op math)</param>
 		/// <exception cref="ArgumentException"></exception>
 		/// <exception cref="Exception"></exception>
-		public CudaProvider(BrightDataContext context, string? cudaKernelPath, string? cudaDirectory)
+		public CudaProvider(BrightDataContext context, string? cudaKernelPath, string? cudaDirectory, CuBlasMathMode mathMode = CuBlasMathMode.Tf32TensorOpMath)
         {
             DataContext = context;
             _cuda = new CudaContext();
@@ -187,8 +188,9 @@ namespace BrightData.Cuda
                 if (CudaBlasNativeMethods.cublasCreate_v2(ref ret) != CuBlasStatus.Success)
                     throw new Exception("Unable to create CUDA BLAS");
                 CudaBlasNativeMethods.cublasSetStream_v2(ret, _defaultStream);
-                CudaBlasNativeMethods.cublasSetMathMode(ret, CuBlasMathMode.Tf32TensorOpMath);
-                CudaBlasNativeMethods.cublasSetAtomicsMode(ret, AtomicsMode.Allowed);
+                CudaBlasNativeMethods.cublasSetMathMode(ret, mathMode);
+                // deterministic reductions - avoid non-deterministic atomic-based algorithms
+                CudaBlasNativeMethods.cublasSetAtomicsMode(ret, AtomicsMode.NotAllowed);
                 return ret;
             });
             _solver = new(() => {
