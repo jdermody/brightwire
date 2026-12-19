@@ -3,7 +3,16 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
+using BrightData.Buffer;
+using BrightData.Buffer.ByteBlockReaders;
+using BrightData.Buffer.Operations;
+using BrightData.Buffer.Operations.Conversion;
+using BrightData.Buffer.ReadOnly;
+using BrightData.Buffer.ReadOnly.Helper;
+using BrightData.Buffer.Vectorisation;
 using BrightData.Types;
 using BrightData.UnitTests.Helper;
 using AwesomeAssertions;
@@ -124,7 +133,7 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public void VectorBuffer()
+        public async Task VectorBuffer()
         {
             var data = new[] {
                 new TestClass([1, 2, 3]),
@@ -134,11 +143,13 @@ namespace BrightData.UnitTests
             var vectorBuffer = _streamProvider.CreateCompositeBuffer<TestClass>(x => new(x), blockSize: 2, maxBlockSize: 2, maxInMemoryBlocks:0);
             vectorBuffer.Append(data);
             var index = 0;
-            vectorBuffer.ForEachBlock(x => {
+            await vectorBuffer.ForEachBlock(x => {
                 foreach (var item in x) {
-                    item.Should().BeEquivalentTo(data[index++]);
+                    item.DataAsBytes.ToArray().Should().Equal(data[index].DataAsBytes.ToArray());
+                    index++;
                 }
             });
+            index.Should().Be(3);
         }
 
         [Fact]
@@ -314,6 +325,482 @@ namespace BrightData.UnitTests
             var bufferReader = stream.GetReadOnlyCompositeBuffer<T>();
             await foreach (var item in bufferReader)
                 item.Should().Be(indexTranslator(index++));
+        }
+
+        // ═══════════════════════════════════════════════════════════
+        // Regression tests for bugs found during code review
+        // ═══════════════════════════════════════════════════════════
+
+        [Fact]
+        public async Task ManagedCompositeBuffer_SpilledToTempFile_RoundTrips()
+        {
+            var data = new[] {
+                new TestClass([1, 2, 3]),
+                new TestClass([4, 5, 6]),
+                new TestClass([7, 8, 9]),
+                new TestClass([10, 11, 12])
+            };
+            var buffer = _streamProvider.CreateCompositeBuffer<TestClass>(x => new(x), blockSize: 2, maxBlockSize: 2, maxInMemoryBlocks: 0);
+            buffer.Append(data);
+
+            // ForEachBlock must read spilled blocks correctly
+            var index = 0;
+            await buffer.ForEachBlock(block =>
+            {
+                foreach (var item in block)
+                {
+                    item.DataAsBytes.ToArray().Should().Equal(data[index].DataAsBytes.ToArray());
+                    index++;
+                }
+            });
+            index.Should().Be(4);
+
+            // EnumerateAllTyped must read spilled blocks correctly
+            index = 0;
+            await foreach (var item in buffer.EnumerateAllTyped())
+            {
+                item.DataAsBytes.ToArray().Should().Equal(data[index].DataAsBytes.ToArray());
+                index++;
+            }
+            index.Should().Be(4);
+
+            // GetTypedBlock must read spilled blocks correctly
+            index = 0;
+            for (uint i = 0, len = (uint)buffer.BlockSizes.Length; i < len; i++)
+            {
+                var block = await buffer.GetTypedBlock(i);
+                foreach (var item in block.ToArray())
+                {
+                    item.DataAsBytes.ToArray().Should().Equal(data[index].DataAsBytes.ToArray());
+                    index++;
+                }
+            }
+            index.Should().Be(4);
+        }
+
+        [Fact]
+        public async Task VectoriseBuffers_MoreRowsThanColumns()
+        {
+            var b1 = 8U.CreateInMemoryBuffer<float>(32);
+            var b2 = 8U.CreateInMemoryBuffer<float>(32);
+            var b3 = 8U.CreateInMemoryBuffer<float>(32);
+            for (uint i = 0; i < 5; i++)
+            {
+                b1.Append(i);
+                b2.Append(i * 2);
+                b3.Append(i * 3);
+            }
+            IReadOnlyBuffer[] buffers = [b1, b2, b3];
+
+            var vectors = await buffers.Vectorise(_streamProvider);
+
+            vectors.Size.Should().Be(5);
+            var v2 = await vectors.GetItem(2);
+            v2.Size.Should().Be(3);
+            v2[0].Should().Be(2f);
+            v2[1].Should().Be(4f);
+            v2[2].Should().Be(6f);
+        }
+
+        [Fact]
+        public async Task VectoriseBuffers_FewerRowsThanColumns()
+        {
+            var b1 = 8U.CreateInMemoryBuffer<float>(32);
+            var b2 = 8U.CreateInMemoryBuffer<float>(32);
+            var b3 = 8U.CreateInMemoryBuffer<float>(32);
+            b1.Append(1f);
+            b2.Append(2f);
+            b3.Append(3f);
+            IReadOnlyBuffer[] buffers = [b1, b2, b3];
+
+            var vectors = await buffers.Vectorise(_streamProvider);
+
+            vectors.Size.Should().Be(1);
+            var v0 = await vectors.GetItem(0);
+            v0.Size.Should().Be(3);
+            v0[0].Should().Be(1f);
+            v0[1].Should().Be(2f);
+            v0[2].Should().Be(3f);
+        }
+
+        [Fact]
+        public async Task BlockBufferWriter_MultipleRounds_AppendsCorrectData()
+        {
+            var buffer = 8U.CreateInMemoryBuffer<int>(64);
+            var writer = buffer.AsBufferWriter<int>(4);
+
+            for (var round = 0; round < 3; round++)
+            {
+                var span = writer.GetSpan(2);
+                span[0] = round * 100;
+                span[1] = round * 100 + 1;
+                writer.Advance(2);
+            }
+
+            var items = await buffer.ToArray<int>();
+            items.Should().Equal(0, 1, 100, 101, 200, 201);
+        }
+
+        [Fact]
+        public async Task BlockBufferWriter_SizeHintLargerThanRemainingCapacity_GrowsBuffer()
+        {
+            var buffer = 8U.CreateInMemoryBuffer<int>(64);
+            var writer = buffer.AsBufferWriter<int>(4);
+
+            var span = writer.GetSpan(2);
+            span[0] = 7;
+            span[1] = 8;
+            writer.Advance(2);
+
+            var span2 = writer.GetSpan(10);
+            span2.Length.Should().BeGreaterThanOrEqualTo(10);
+            for (var i = 0; i < 10; i++)
+                span2[i] = i;
+            writer.Advance(10);
+
+            var items = await buffer.ToArray<int>();
+            items.Should().Equal(7, 8, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9);
+        }
+
+        [Fact]
+        public async Task BlockBufferWriter_GetMemory_CommitsWrittenRegion()
+        {
+            var buffer = 8U.CreateInMemoryBuffer<int>(64);
+            var writer = buffer.AsBufferWriter<int>(4);
+
+            var memory = writer.GetMemory(2);
+            memory.Span[0] = 1;
+            memory.Span[1] = 2;
+            writer.Advance(2);
+
+            var memory2 = writer.GetMemory(2);
+            memory2.Span[0] = 3;
+            memory2.Span[1] = 4;
+            writer.Advance(2);
+
+            var items = await buffer.ToArray<int>();
+            items.Should().Equal(1, 2, 3, 4);
+        }
+
+        [Fact]
+        public async Task CompositeBuffer_SpanAppend_HonoursConstraintValidator()
+        {
+            var buffer = _streamProvider.CreateCompositeBuffer<int>(4, 32);
+            buffer.ConstraintValidator = new RejectEvenValidator();
+
+            // Single-item appends already honour the validator
+            buffer.Append(2);
+            (await buffer.ToArray<int>()).Should().BeEmpty();
+
+            // Span appends must honour it too
+            buffer.Append(new int[] { 4, 6, 8 });
+            (await buffer.ToArray<int>()).Should().BeEmpty();
+
+            buffer.Append(new int[] { 1, 2, 3, 4 });
+            (await buffer.ToArray<int>()).Should().Equal(1, 3);
+            buffer.Size.Should().Be(2);
+        }
+
+        [Fact]
+        public async Task CompositeBuffer_BulkAppend_DistinctCountMatchesSingleAppend()
+        {
+            var single = _streamProvider.CreateCompositeBuffer<uint>(32, 32, 32, 32);
+            var bulk = _streamProvider.CreateCompositeBuffer<uint>(32, 32, 32, 32);
+
+            for (uint i = 0; i < 32; i++)
+            {
+                single.Append(i);
+                bulk.Append(new uint[] { i });
+            }
+
+            single.DistinctItems.Should().Be(32);
+            bulk.DistinctItems.Should().Be(32);
+        }
+
+        [Fact]
+        public void OffsetAndSize_RangeSemantics_AreHalfOpen()
+        {
+            var range = new OffsetAndSize(0, 10);
+
+            range.Intersects(0).Should().BeTrue();
+            range.Intersects(9).Should().BeTrue();
+            range.Intersects(10).Should().BeFalse();
+
+            range.Contains(new OffsetAndSize(0, 10)).Should().BeTrue();
+            range.Contains(new OffsetAndSize(2, 5)).Should().BeTrue();
+            range.Contains(new OffsetAndSize(10, 5)).Should().BeFalse();
+            range.Contains(new OffsetAndSize(0, 11)).Should().BeFalse();
+        }
+
+        [Fact]
+        public void OneHotVectoriser_OversizedCategoryDoesNotPoisonTable()
+        {
+            var vectoriser = new OneHotVectoriser<string>(2);
+
+            vectoriser.Vectorise("a").ToArray().Should().Equal(1f, 0f);
+            vectoriser.Vectorise("b").ToArray().Should().Equal(0f, 1f);
+
+            Assert.Throws<ArgumentException>(() =>
+            {
+                vectoriser.Vectorise("c");
+            });
+
+            // The rejected category must not have polluted the table: retrying must
+            // produce the same friendly error, not an index overflow from a poisoned entry
+            Assert.Throws<ArgumentException>(() =>
+            {
+                vectoriser.Vectorise("c");
+            });
+
+            vectoriser.Vectorise("a").ToArray().Should().Equal(1f, 0f);
+            vectoriser.ReverseVectorise(0).Should().Be("a");
+            vectoriser.ReverseVectorise(2).Should().BeNull();
+        }
+
+        [Fact]
+        public async Task ManyToManyCopy_ProgressStaysWithinBounds()
+        {
+            var b1 = 2U.CreateInMemoryBuffer<float>(4);
+            var b2 = 2U.CreateInMemoryBuffer<float>(4);
+            for (uint i = 0; i < 10; i++)
+            {
+                b1.Append(i);
+                b2.Append(i * 10);
+            }
+
+            var d1 = _streamProvider.CreateCompositeBuffer<float>(4, 32);
+            var d2 = _streamProvider.CreateCompositeBuffer<float>(4, 32);
+
+            IReadOnlyList<IReadOnlyBuffer> from = [b1, b2];
+            IReadOnlyList<IAppendToBuffer> to = [d1, d2];
+
+            var copy = new ManyToManyCopy(from, to);
+            var spy = new ProgressSpy();
+
+            await copy.Execute(spy);
+
+            spy.StartCount.Should().Be(1);
+            spy.CompleteCount.Should().Be(1);
+            spy.MaxProgress.Should().BeGreaterThan(0f);
+            spy.MaxProgress.Should().BeLessThanOrEqualTo(1f);
+
+            (await d1.ToArray<float>()).Should().Equal(0f, 1f, 2f, 3f, 4f, 5f, 6f, 7f, 8f, 9f);
+            (await d2.ToArray<float>()).Should().Equal(0f, 10f, 20f, 30f, 40f, 50f, 60f, 70f, 80f, 90f);
+        }
+
+        [Fact]
+        public async Task BlockReaderReadOnlyBuffer_OutOfRangeBlock_Throws()
+        {
+            var data = new[] { 1, 2, 3, 4, 5, 6 };
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
+
+            using var reader = new MemoryByteBlockReader(bytes);
+            var buffer = new BlockReaderReadOnlyBuffer<int>(reader, new MetaData(), 0, (uint)bytes.Length, 2);
+
+            buffer.BlockCount.Should().Be(3);
+            (await buffer.GetTypedBlock(0)).ToArray().Should().Equal(1, 2);
+            (await buffer.GetTypedBlock(2)).ToArray().Should().Equal(5, 6);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                _ = await buffer.GetTypedBlock(3);
+            });
+        }
+
+        [Fact]
+        public async Task MappedReadOnlyBuffer_OutOfRangeBlock_Throws()
+        {
+            var data = new[] { 1, 2, 3, 4 };
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
+
+            using var reader = new MemoryByteBlockReader(bytes);
+            var inner = new BlockReaderReadOnlyBuffer<int>(reader, new MetaData(), 0, (uint)bytes.Length, 2);
+            var mapped = new MappedReadOnlyBuffer<int, long>(inner, indices =>
+            {
+                var longs = new long[indices.Length];
+                for (var i = 0; i < indices.Length; i++)
+                    longs[i] = indices.Span[i];
+                return new ValueTask<ReadOnlyMemory<long>>(longs);
+            });
+
+            mapped.BlockCount.Should().Be(2);
+            (await mapped.GetTypedBlock(0)).ToArray().Should().Equal(1L, 2L);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                _ = await mapped.GetTypedBlock(2);
+            });
+        }
+
+        [Fact]
+        public async Task InMemoryBuffer_OutOfRangeBlock_Throws()
+        {
+            var buffer = 4U.CreateInMemoryBuffer<int>(8);
+            for (var i = 0; i < 10; i++)
+                buffer.Append(i);
+
+            buffer.BlockSizes.Length.Should().Be(2);
+            (await buffer.GetTypedBlock(0)).ToArray().Should().Equal(0, 1, 2, 3);
+            (await buffer.GetTypedBlock(1)).ToArray().Should().Equal(4, 5, 6, 7, 8, 9);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(async () =>
+            {
+                _ = await buffer.GetTypedBlock(2);
+            });
+        }
+
+        [Fact]
+        public async Task TypedIndexer_GetMapping_ToleratesDuplicateToStrings()
+        {
+            var buffer = 8U.CreateInMemoryBuffer<CollidingKey>(8);
+            buffer.Append(new CollidingKey(1));
+            buffer.Append(new CollidingKey(2));
+
+            var indexer = new TypedIndexer<CollidingKey>(buffer);
+            await indexer.Execute();
+
+            indexer.Size.Should().Be(2);
+
+            var mapping = indexer.GetMapping();
+            mapping.Should().HaveCount(1);
+            mapping["same"].Should().Be(0);
+        }
+
+        [Fact]
+        public async Task FileByteBlockReader_AllowsConcurrentReaders()
+        {
+            var path = Path.GetTempFileName();
+            try
+            {
+                var data = new byte[128];
+                new Random(0).NextBytes(data);
+                await File.WriteAllBytesAsync(path, data);
+
+                using var reader = new FileByteBlockReader(path);
+                reader.Size.Should().Be(128);
+                reader.Path.Should().Be(path);
+
+                // A second handle must be able to open the file for reading while the reader is alive
+                using (var second = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    second.Length.Should().Be(128);
+                }
+
+                var block = await reader.GetBlock(16, 32);
+                block.ToArray().Should().Equal(data[16..48]);
+            }
+            finally
+            {
+                File.Delete(path);
+            }
+        }
+
+        [Fact]
+        public async Task AggregateOperation_AggregatesStartAndCompleteNotifications()
+        {
+            var operations = Enumerable.Range(0, 4).Select(_ => new NotifyingOperation(10)).ToArray();
+            var aggregate = new AggregateOperation(operations);
+            var spy = new ProgressSpy();
+
+            await aggregate.Execute(spy, "aggregate");
+
+            spy.StartCount.Should().Be(1);
+            spy.CompleteCount.Should().Be(1);
+            spy.MaxProgress.Should().BeInRange(0f, 1f);
+        }
+
+        [Fact]
+        public async Task AggregateOperation_ConcurrentOperations_AreNotCorrupted()
+        {
+            var operations = Enumerable.Range(0, 16).Select(_ => new NotifyingOperation(64)).ToArray();
+            var aggregate = new AggregateOperation(operations);
+            var spy = new ProgressSpy();
+
+            // WaitAsync bounds the test so a corrupted (pre-fix) dictionary cannot hang the run forever
+            await aggregate.Execute(spy, "stress").WaitAsync(TimeSpan.FromSeconds(30));
+
+            spy.StartCount.Should().Be(1);
+            spy.CompleteCount.Should().Be(1);
+            spy.MaxProgress.Should().BeInRange(0f, 1f);
+        }
+
+        [Fact]
+        public void VectorisationModel_WideRowVectorisesCorrectly()
+        {
+            var data = new WideRowData(200);
+            for (uint i = 0; i < 200; i++)
+                data.SetValue(i, (float)i);
+
+            var model = new VectorisationModel([new NumericVectoriser<float>(), new NumericVectoriser<float>()]);
+            var vector = model.Vectorise(data);
+
+            vector.Length.Should().Be(2);
+            vector[0].Should().Be(0f);
+            vector[1].Should().Be(1f);
+        }
+    }
+
+    sealed class RejectEvenValidator : IConstraintValidator<int>
+    {
+        public bool Allow(in int item) => item % 2 != 0;
+    }
+
+    sealed class CollidingKey
+    {
+        readonly int _id;
+
+        public CollidingKey(int id) => _id = id;
+
+        public override string ToString() => "same";
+    }
+
+    sealed class ProgressSpy : INotifyOperationProgress
+    {
+        public int StartCount { get; private set; }
+        public int CompleteCount { get; private set; }
+        public float MaxProgress { get; private set; } = float.NegativeInfinity;
+
+        public void OnStartOperation(Guid operationId, string? msg = null) => ++StartCount;
+
+        public void OnOperationProgress(Guid operationId, float progressPercent) => MaxProgress = Math.Max(MaxProgress, progressPercent);
+
+        public void OnCompleteOperation(Guid operationId, bool wasCancelled) => ++CompleteCount;
+
+        public void OnMessage(string msg)
+        {
+        }
+    }
+
+    sealed class NotifyingOperation(int notifications) : IOperation
+    {
+        public async Task Execute(INotifyOperationProgress? notify = null, string? msg = null, CancellationToken ct = default)
+        {
+            var id = Guid.NewGuid();
+            notify?.OnStartOperation(id, msg);
+            for (var i = 1; i <= notifications; i++)
+            {
+                notify?.OnOperationProgress(id, i / (float)notifications);
+                if (i % 8 == 0)
+                    await Task.Yield();
+            }
+            notify?.OnCompleteOperation(id, false);
+        }
+    }
+
+    sealed class WideRowData(uint size) : ICanRandomlyAccessData
+    {
+        readonly object?[] _values = new object?[size];
+
+        public uint Size => size;
+
+        public void SetValue(uint index, object value) => _values[index] = value;
+
+        public object this[int index] => _values[index]!;
+
+        public object this[uint index] => _values[index]!;
+
+        public void Dispose()
+        {
         }
     }
 }

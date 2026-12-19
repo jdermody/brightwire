@@ -9,7 +9,11 @@ namespace BrightData.Analysis
     /// </summary>
     public class NormalisationModel : INormalize
     {
-        readonly bool _divideByZero;
+        /// <summary>
+        /// True if the divide parameter is too close to zero to divide safely. Computed
+        /// rather than stored so that it is consistent no matter which constructor ran
+        /// </summary>
+        bool DivideByZero => Math.Abs(Divide) <= Math<double>.AlmostZero;
 
         /// <summary>
         /// Creates a new set of parameters based on supplied the numeric analysis
@@ -47,7 +51,6 @@ namespace BrightData.Analysis
 
             Divide = divide;
             Subtract = subtract;
-            _divideByZero = Math.Abs(Divide) <= Math<double>.AlmostZero;
         }
 
         internal NormalisationModel(MetaData metaData)
@@ -95,13 +98,13 @@ namespace BrightData.Analysis
         /// </summary>
         /// <param name="val">Value to normalize</param>
         /// <returns>Normalized result</returns>
-        public double Normalize(double val) => (val - Subtract) / (_divideByZero ? 1 : Divide);
+        public double Normalize(double val) => (val - Subtract) / (DivideByZero ? 1 : Divide);
 
         /// <summary>
         /// Reverse a normalized value
         /// </summary>
         /// <param name="val"></param>
         /// <returns></returns>
-        public double ReverseNormalize(double val) => (_divideByZero ? val : val * Divide) + Subtract;
+        public double ReverseNormalize(double val) => (DivideByZero ? val : val * Divide) + Subtract;
     }
 }

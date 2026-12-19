@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
@@ -6,13 +7,19 @@ namespace BrightData.Converter
     /// <summary>
     /// Converts to short
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// Floating-point and decimal sources are rounded using System.Convert rounding:
+    /// midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+    /// Values outside the short range throw a <see cref="ConversionException"/>.
+    /// String sources are parsed using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </remarks>
     internal class ConvertToShort<T> : ConverterBase<T>, ICanConvert<T, short>
         where T : notnull
     {
         readonly Func<T, short> _converter;
 
-        public ConvertToShort(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToShort()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
             _converter = typeCode switch
@@ -33,25 +40,32 @@ namespace BrightData.Converter
             };
         }
 
-        static short FromString(T str) => short.Parse(Unsafe.As<T, string>(ref str));
+        static short FromString(T str) => short.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static short FromSingle(T data) => System.Convert.ToInt16(GetSingle(data));
         static short FromDouble(T data) => System.Convert.ToInt16(GetDouble(data));
         static short FromDecimal(T data) => System.Convert.ToInt16(GetDecimal(data));
         static short FromSByte(T data) => GetSByte(data);
-        static short FromByte(T data) => GetByte(data);
+        static short FromByte(T data) => System.Convert.ToInt16(GetByte(data));
         static short FromUInt16(T data) => System.Convert.ToInt16(GetUInt16(data));
         static short FromInt32(T data) => System.Convert.ToInt16(GetInt32(data));
         static short FromUInt32(T data) => System.Convert.ToInt16(GetUInt32(data));
         static short FromInt64(T data) => System.Convert.ToInt16(GetInt64(data));
         static short FromUInt64(T data) => System.Convert.ToInt16(GetUInt64(data));
-        short ConvertGeneric(T data)
+
+        short ConvertGeneric(T data) => FallbackConverter.Convert<short>(data, "short");
+
+        public short Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to short");
-            return (short)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to short", ex);
+            }
         }
-        public short Convert(T data) => _converter(data);
+
         public Type To => typeof(short);
     }
 }

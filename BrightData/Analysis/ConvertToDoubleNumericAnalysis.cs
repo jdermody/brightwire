@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Numerics;
 using BrightData.Converter;
 using BrightData.Types;
@@ -23,7 +23,9 @@ namespace BrightData.Analysis
 
         public void AddObject(object obj)
         {
-            Add((T)obj);
+            // ignore objects that are not of the expected type, rather than throwing
+            if (obj is T typed)
+                Add(typed);
         }
 
         public void Append(ReadOnlySpan<T> block)

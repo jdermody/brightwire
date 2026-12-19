@@ -16,6 +16,7 @@ namespace BrightData.Buffer.ByteBlockReaders
 
         public void Dispose()
         {
+            _semaphore.Dispose();
             if(shouldDispose)
                 stream.Dispose();
         }

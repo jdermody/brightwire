@@ -99,22 +99,44 @@ namespace BrightData.Buffer.Vectorisation
         {
             var ret = new float[OutputSize];
             var span = ret.AsSpan();
-            uint index = 0;
 
-            var indices = SourceColumnIndices ?? stackalloc uint[(int)data.Size];
-            if (SourceColumnIndices is null)
+            if (SourceColumnIndices is not null)
             {
-                for (var i = 0; i < data.Size; i++)
-                    indices[i] = (uint)i;
+                VectoriseRow(data, SourceColumnIndices, span);
+                return ret;
             }
 
-            for (int i = 0, len = Vectorisers.Length; i < len; i++)
+            // Respect the stackalloc budget - wide rows fall back to a heap-allocated index array
+            if (data.Size <= (uint)(Consts.MaxStackAllocSizeInBytes / sizeof(uint)))
             {
-                var vectoriser = Vectorisers[i];
-                vectoriser.Vectorise(data[indices[i]], span.Slice((int)index, (int)vectoriser.OutputSize));
-                index += vectoriser.OutputSize;
+                Span<uint> stackIndices = stackalloc uint[(int)data.Size];
+                FillIdentityIndices(stackIndices);
+                VectoriseRow(data, stackIndices, span);
+            }
+            else
+            {
+                var heapIndices = new uint[data.Size];
+                FillIdentityIndices(heapIndices);
+                VectoriseRow(data, heapIndices, span);
             }
             return ret;
+
+            void VectoriseRow(ICanRandomlyAccessData d, ReadOnlySpan<uint> indices, Span<float> output)
+            {
+                var offset = 0;
+                for (int i = 0, len = Vectorisers.Length; i < len; i++)
+                {
+                    var vectoriser = Vectorisers[i];
+                    vectoriser.Vectorise(d[indices[i]], output.Slice(offset, (int)vectoriser.OutputSize));
+                    offset += (int)vectoriser.OutputSize;
+                }
+            }
+
+            static void FillIdentityIndices(Span<uint> indices)
+            {
+                for (var i = 0; i < indices.Length; i++)
+                    indices[i] = (uint)i;
+            }
         }
 
         /// <summary>

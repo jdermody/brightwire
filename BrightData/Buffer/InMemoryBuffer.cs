@@ -68,29 +68,15 @@ namespace BrightData.Buffer
 
         public override Task<ReadOnlyMemory<T>> GetTypedBlock(uint blockIndex)
         {
-            uint currentIndex = 0;
+            if (blockIndex >= BlockCount)
+                throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds total block count {BlockCount}");
 
             // read from in memory blocks
-            if (_inMemoryBlocks is not null)
-            {
-                if (blockIndex < (uint)_inMemoryBlocks.Count)
-                {
-                    foreach (var block in _inMemoryBlocks)
-                    {
-                        if (currentIndex++ == blockIndex)
-                        {
-                            return Task.FromResult(block.WrittenMemory);
-                        }
-                    }
-                }
-                else
-                    currentIndex = (uint)_inMemoryBlocks.Count;
-            }
+            if (_inMemoryBlocks is not null && blockIndex < (uint)_inMemoryBlocks.Count)
+                return Task.FromResult(_inMemoryBlocks[(int)blockIndex].WrittenMemory);
 
-            // then from the current block
-            if (_currBlock is not null && currentIndex == blockIndex)
-                return Task.FromResult(_currBlock.WrittenMemory);
-            throw new InvalidOperationException("Unexpected - failed to find block");
+            // then from the current block (guaranteed non-null when blockIndex < BlockCount)
+            return Task.FromResult(_currBlock!.WrittenMemory);
         }
 
 #pragma warning disable CS1998 // Async method lacks 'await' operators and will run synchronously

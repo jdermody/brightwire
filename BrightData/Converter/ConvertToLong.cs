@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
@@ -6,13 +7,19 @@ namespace BrightData.Converter
     /// <summary>
     /// Converts to long
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// Floating-point and decimal sources are rounded using System.Convert rounding:
+    /// midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+    /// Values outside the long range throw a <see cref="ConversionException"/>.
+    /// String sources are parsed using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </remarks>
     internal class ConvertToLong<T> : ConverterBase<T>, ICanConvert<T, long>
         where T : notnull
     {
         readonly Func<T, long> _converter;
 
-        public ConvertToLong(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToLong()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
             _converter = typeCode switch
@@ -33,7 +40,7 @@ namespace BrightData.Converter
             };
         }
 
-        static long FromString(T str) => long.Parse(Unsafe.As<T, string>(ref str));
+        static long FromString(T str) => long.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static long FromSingle(T data) => System.Convert.ToInt64(GetSingle(data));
         static long FromDouble(T data) => System.Convert.ToInt64(GetDouble(data));
         static long FromDecimal(T data) => System.Convert.ToInt64(GetDecimal(data));
@@ -44,14 +51,21 @@ namespace BrightData.Converter
         static long FromInt32(T data) => GetInt32(data);
         static long FromUInt32(T data) => GetUInt32(data);
         static long FromUInt64(T data) => System.Convert.ToInt64(GetUInt64(data));
-        long ConvertGeneric(T data)
+
+        long ConvertGeneric(T data) => FallbackConverter.Convert<long>(data, "long");
+
+        public long Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to long");
-            return (long)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to long", ex);
+            }
         }
-        public long Convert(T data) => _converter(data);
+
         public Type To => typeof(long);
     }
 }

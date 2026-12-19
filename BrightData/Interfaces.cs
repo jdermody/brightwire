@@ -136,6 +136,10 @@ namespace BrightData
     /// <summary>
     /// Base data analyzer type
     /// </summary>
+    /// <remarks>
+    /// Implementations are not thread safe - analysis must be driven from a single thread,
+    /// or synchronised externally
+    /// </remarks>
     public interface IDataAnalyser : IWriteToMetaData, IAppendBlocks
     {
         /// <summary>
@@ -226,6 +230,7 @@ namespace BrightData
         /// </summary>
         /// <param name="data">Object to convert</param>
         /// <returns></returns>
+        /// <exception cref="BrightData.Converter.ConversionException">The value could not be converted to the target type</exception>
         TT Convert(TF data);
     }
 

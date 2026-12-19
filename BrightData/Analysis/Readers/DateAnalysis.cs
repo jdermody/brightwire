@@ -10,8 +10,8 @@ namespace BrightData.Analysis.Readers
     {
         internal DateAnalysis(MetaData metaData) : base(metaData)
         {
-            MinDate = metaData.GetNullable<DateTime>(Consts.MinDate);
-            MaxDate = metaData.GetNullable<DateTime>(Consts.MaxDate);
+            MinDate = metaData.GetNullableValue<DateTime>(Consts.MinDate);
+            MaxDate = metaData.GetNullableValue<DateTime>(Consts.MaxDate);
         }
 
         /// <summary>

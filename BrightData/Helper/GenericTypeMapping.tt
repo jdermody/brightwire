@@ -65,39 +65,59 @@ namespace BrightData.Helper
 <#= WriteSingleTypeMapping("SimpleNumericAnalysis", x => $"(IReadOnlyBuffer<{x}>)buffer") #>
         }
 
-        internal static ICanConvert ConvertToDecimal(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToDecimal(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToDecimal", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToDecimal", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-        internal static ICanConvert ConvertToDouble(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToDouble(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToDouble", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToDouble", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-        internal static ICanConvert ConvertToFloat(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToFloat(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToFloat", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToFloat", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-        internal static ICanConvert ConvertToInt(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToInt(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToInt", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToInt", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-        internal static ICanConvert ConvertToLong(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToLong(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToLong", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToLong", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-         internal static ICanConvert ConvertToShort(Type type, bool throwOnFailure = false)
+         internal static ICanConvert ConvertToShort(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToShort", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToShort", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
-        internal static ICanConvert ConvertToSignedByte(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToSignedByte(Type type)
         {
-<#= WriteNumericTypeMapping("ConvertToSignedByte", ValidNumericTypeCodesIncludingBoolAndString, _ => "throwOnFailure") #>
+<#= WriteNumericTypeMapping("ConvertToSignedByte", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
+        }
+        internal static ICanConvert ConvertToByte(Type type)
+        {
+<#= WriteNumericTypeMapping("ConvertToByte", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
+        }
+        internal static ICanConvert ConvertToUShort(Type type)
+        {
+<#= WriteNumericTypeMapping("ConvertToUShort", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
+        }
+        internal static ICanConvert ConvertToUInt(Type type)
+        {
+<#= WriteNumericTypeMapping("ConvertToUInt", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
+        }
+        internal static ICanConvert ConvertToULong(Type type)
+        {
+<#= WriteNumericTypeMapping("ConvertToULong", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
+        }
+        internal static ICanConvert ConvertToString(Type type)
+        {
+<#= WriteNumericTypeMapping("ConvertToString", ValidNumericTypeCodesIncludingBoolAndString, _ => "") #>
         }
 
         internal static IAppendBlocks ColumnFilter(Type type, uint columnIndex, BrightDataType columnType, HashSet<uint> nonConformingRowIndices, IDataTypeSpecification typeSpecification)
@@ -205,6 +225,10 @@ namespace BrightData.Helper
             yield return "short";
             yield return "int";
             yield return "long";
+            yield return "byte";
+            yield return "ushort";
+            yield return "uint";
+            yield return "ulong";
 
             foreach(var item in ValidTypes)
                 yield return item;

@@ -17,7 +17,9 @@ namespace BrightData.Buffer.ByteBlockReaders
             if (!File.Exists(path))
                 throw new ArgumentException("Path does not exist on disk", nameof(path));
             Path = path;
-            _file = File.OpenHandle(Path, FileMode.Open, FileAccess.ReadWrite, FileShare.None, FileOptions.Asynchronous | FileOptions.RandomAccess);
+            // Access stays read/write because IByteBlockReader.Update is used to persist table metadata,
+            // but sharing is relaxed from None so other readers can open the file concurrently
+            _file = File.OpenHandle(Path, FileMode.Open, FileAccess.ReadWrite, FileShare.Read, FileOptions.Asynchronous | FileOptions.RandomAccess);
             Size = (uint)RandomAccess.GetLength(_file);
         }
 
@@ -45,7 +47,7 @@ namespace BrightData.Buffer.ByteBlockReaders
             await RandomAccess.WriteAsync(_file, data, byteOffset);
         }
 
-        public string Path { get; set; }
+        public string Path { get; }
         public uint Size { get; }
     }
 }

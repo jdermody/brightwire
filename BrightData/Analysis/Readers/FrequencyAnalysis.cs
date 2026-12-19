@@ -12,7 +12,7 @@ namespace BrightData.Analysis.Readers
         {
             Total = metaData.GetOrThrow<ulong>(Consts.Total);
             MostFrequent = metaData.Get(Consts.MostFrequent) as string;
-            NumDistinct = metaData.GetNullable<uint>(Consts.NumDistinct);
+            NumDistinct = metaData.GetNullableValue<uint>(Consts.NumDistinct);
             Frequency = [
                 ..metaData.GetStringsWithPrefix(Consts.FrequencyPrefix)
                 .Select(k => (Label: k[Consts.FrequencyPrefix.Length..], Value: metaData.GetOrThrow<double>(k)))

@@ -12,6 +12,7 @@ namespace BrightData.Analysis
     {
         readonly Dictionary<uint, uint> _indexFrequency = [];
         uint _min = uint.MaxValue, _max = uint.MinValue;
+        ulong _total;
 
         public void Add(IHaveIndices obj)
         {
@@ -27,6 +28,7 @@ namespace BrightData.Analysis
 
         void Add(uint index)
         {
+            ++_total;
             if(index < _min)
                 _min = index;
             if(index > _max)
@@ -47,13 +49,16 @@ namespace BrightData.Analysis
         public void WriteTo(MetaData metadata)
         {
             metadata.Set(Consts.HasBeenAnalysed, true);
-            if (_min != uint.MaxValue)
+            // sentinel values cannot guard these writes - index zero is valid, so rely on
+            // the total count of observed indices instead
+            if (_total > 0) {
                 metadata.Set(Consts.MinIndex, _min);
-            if(_max != uint.MinValue)
                 metadata.Set(Consts.MaxIndex, _max);
+            }
 
             metadata.Set(Consts.NumDistinct, (uint)_indexFrequency.Count);
-            var total = (double) _indexFrequency.Count;
+            // frequencies are proportions of all observed indices, not of the distinct ones
+            var total = (double) _total;
             foreach (var item in _indexFrequency.OrderByDescending(kv => kv.Value).Take((int)writeCount))
                 metadata.Set($"{Consts.FrequencyPrefix}{item.Key}", item.Value / total);
         }

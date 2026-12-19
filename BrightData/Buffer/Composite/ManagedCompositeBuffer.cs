@@ -94,8 +94,9 @@ namespace BrightData.Buffer.Composite
         {
             var lengthBytes = new byte[Block.HeaderSize];
             await file.ReadAsync(lengthBytes, offset);
-            var blockSize = BinaryPrimitives.ReadUInt32LittleEndian(lengthBytes);
-            return blockSize + Block.HeaderSize;
+            // Header layout written by Write() is [itemCount][dataByteSize] - the byte size lives at offset 4
+            var byteSize = BinaryPrimitives.ReadUInt32LittleEndian(lengthBytes[4..]);
+            return byteSize + Block.HeaderSize;
         }
 
         protected override async Task<(uint, ReadOnlyMemory<T>)> GetBlockFromFile(IByteBlockSource file, uint offset, uint numItemsInBlock)
@@ -128,7 +129,8 @@ namespace BrightData.Buffer.Composite
         {
             var lengthBytes = new byte[Block.HeaderSize];
             await file.ReadAsync(lengthBytes, offset);
-            var blockSize = BinaryPrimitives.ReadUInt32LittleEndian(lengthBytes);
+            // Header layout written by Write() is [itemCount][dataByteSize] - the byte size lives at offset 4
+            var blockSize = BinaryPrimitives.ReadUInt32LittleEndian(lengthBytes[4..]);
             offset += Block.HeaderSize;
             var buffer = MemoryOwner<byte>.Allocate((int)blockSize);
             await file.ReadAsync(buffer.Memory, offset);

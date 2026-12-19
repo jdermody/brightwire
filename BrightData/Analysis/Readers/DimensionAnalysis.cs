@@ -9,10 +9,10 @@ namespace BrightData.Analysis.Readers
     {
         internal DimensionAnalysis(MetaData metaData)
         {
-            XDimension = metaData.GetNullable<uint>(Consts.XDimension);
-            YDimension = metaData.GetNullable<uint>(Consts.YDimension);
-            ZDimension = metaData.GetNullable<uint>(Consts.ZDimension);
-            NumDistinct = metaData.GetNullable<uint>(Consts.NumDistinct);
+            XDimension = metaData.GetNullableValue<uint>(Consts.XDimension);
+            YDimension = metaData.GetNullableValue<uint>(Consts.YDimension);
+            ZDimension = metaData.GetNullableValue<uint>(Consts.ZDimension);
+            NumDistinct = metaData.GetNullableValue<uint>(Consts.NumDistinct);
             Size = metaData.GetOrThrow<uint>(Consts.Size);
         }
 

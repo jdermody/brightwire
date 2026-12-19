@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Generic;
 using System.Globalization;
 using BrightData.Types;
 
@@ -10,8 +9,6 @@ namespace BrightData.Analysis
     /// </summary>
     internal class DateTimeAnalyser : FrequencyAnalyser<DateTime>
     {
-        readonly HashSet<long> _distinct = [];
-
         public override void Add(DateTime date)
         {
             if (MinDate == null || date < MinDate)
@@ -19,20 +16,29 @@ namespace BrightData.Analysis
             if (MaxDate == null || date > MaxDate)
                 MaxDate = date;
 
-            AddString(date.ToString(CultureInfo.InvariantCulture));
-            var ticks = date.Ticks;
-            _distinct.Add(ticks);
+            // the round-trip format preserves full tick precision, so dates that differ
+            // only in sub-second values are counted as distinct in the frequency table
+            AddString(date.ToString("o", CultureInfo.InvariantCulture));
         }
 
         public DateTime? MinDate { get; private set; }
         public DateTime? MaxDate { get; private set; }
+
+        public override void AddObject(object obj)
+        {
+            // route boxed dates through Add so that min/max and frequency tracking stay
+            // consistent with the typed path (and use the invariant format)
+            if (obj is DateTime date)
+                Add(date);
+            else
+                base.AddObject(obj);
+        }
 
         public override void WriteTo(MetaData metadata)
         {
             base.WriteTo(metadata);
             metadata.SetIfNotNull(Consts.MinDate, MinDate);
             metadata.SetIfNotNull(Consts.MaxDate, MaxDate);
-            metadata.Set(Consts.NumDistinct, (uint)_distinct.Count);
         }
     }
 }

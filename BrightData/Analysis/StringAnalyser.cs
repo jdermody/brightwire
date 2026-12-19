@@ -24,10 +24,13 @@ namespace BrightData.Analysis
         public override void WriteTo(MetaData metadata)
         {
             base.WriteTo(metadata);
-            if(_minLength != uint.MaxValue)
+            // the length sentinels cannot act as reliable guards - for example a longest
+            // length of zero is indistinguishable from "nothing observed", so write both
+            // lengths only when at least one string was actually seen
+            if (Total > 0) {
                 metadata.Set(Consts.MinLength, _minLength);
-            if(_minLength != uint.MinValue)
                 metadata.Set(Consts.MaxLength, _maxLength);
+            }
         }
     }
 }

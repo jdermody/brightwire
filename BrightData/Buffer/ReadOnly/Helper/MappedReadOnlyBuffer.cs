@@ -35,7 +35,7 @@ namespace BrightData.Buffer.ReadOnly.Helper
         public override async Task<ReadOnlyMemory<T>> GetTypedBlock(uint blockIndex)
         {
             if (blockIndex >= BlockCount)
-                return ReadOnlyMemory<T>.Empty;
+                throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds total block count {BlockCount}");
             var indices = await index.GetTypedBlock(blockIndex);
             var ret = await mapper(indices);
             return ret;

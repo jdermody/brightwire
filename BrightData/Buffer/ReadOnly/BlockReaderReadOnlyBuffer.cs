@@ -68,7 +68,7 @@ namespace BrightData.Buffer.ReadOnly
         public override async Task<ReadOnlyMemory<T>> GetTypedBlock(uint blockIndex)
         {
             if (blockIndex >= BlockCount)
-                return ReadOnlyMemory<T>.Empty;
+                throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds total block count {BlockCount}");
             if (_lastBlockIndex == blockIndex && _lastBlock.HasValue)
                 return _lastBlock.Value;
 

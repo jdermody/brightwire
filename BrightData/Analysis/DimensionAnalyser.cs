@@ -18,19 +18,32 @@ namespace BrightData.Analysis
 
         public void Add(IReadOnlyTensor<float> obj)
         {
-            uint x = 0, y = 0, z = 0, c = 0;
-            if (obj is IHaveTensor4DDimensions tensor4D && (TensorCount == null || tensor4D.Count > TensorCount)) TensorCount = c = tensor4D.ColumnCount;
-            if (obj is IHaveTensor3DDimensions tensor3D && (ZDimension == null || tensor3D.Depth > ZDimension)) ZDimension = z = tensor3D.Depth;
+            uint x, y = 0, z = 0, c = 0;
             if (obj is IHaveMatrixDimensions matrix) {
-                if (XDimension == null || matrix.ColumnCount > XDimension)
-                    XDimension = x = matrix.ColumnCount;
-                if (YDimension == null || matrix.RowCount > YDimension)
-                    YDimension = y = matrix.RowCount;
+                x = matrix.ColumnCount;
+                y = matrix.RowCount;
+                if (XDimension == null || x > XDimension)
+                    XDimension = x;
+                if (YDimension == null || y > YDimension)
+                    YDimension = y;
             } else {
-                if (XDimension == null || obj.Size > XDimension)
-                    XDimension = x = obj.Size;
+                x = obj.Size;
+                if (XDimension == null || x > XDimension)
+                    XDimension = x;
+            }
+            if (obj is IHaveTensor3DDimensions tensor3D) {
+                z = tensor3D.Depth;
+                if (ZDimension == null || z > ZDimension)
+                    ZDimension = z;
+            }
+            if (obj is IHaveTensor4DDimensions tensor4D) {
+                // the C dimension of a 4D tensor is its count of 3D tensors
+                c = tensor4D.Count;
+                if (TensorCount == null || c > TensorCount)
+                    TensorCount = c;
             }
 
+            // record the shape actually observed, so that distinct shapes can be counted
             _distinct.Add((x, y, z, c));
         }
 

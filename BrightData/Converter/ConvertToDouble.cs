@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
@@ -6,13 +7,17 @@ namespace BrightData.Converter
     /// <summary>
     /// Converts to double
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// String sources are parsed using <see cref="CultureInfo.InvariantCulture"/>;
+    /// malformed strings throw a <see cref="ConversionException"/>.
+    /// </remarks>
     internal class ConvertToDouble<T> : ConverterBase<T>, ICanConvert<T, double>
         where T : notnull
     {
         readonly Func<T, double> _converter;
 
-        public ConvertToDouble(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToDouble()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
             _converter = typeCode switch
@@ -33,7 +38,7 @@ namespace BrightData.Converter
             };
         }
 
-        static double FromString(T str) => double.Parse(Unsafe.As<T, string>(ref str));
+        static double FromString(T str) => double.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static double FromSingle(T data) => System.Convert.ToDouble(GetSingle(data));
         static double FromDecimal(T data) => System.Convert.ToDouble(GetDecimal(data));
         static double FromSByte(T data) => GetSByte(data);
@@ -44,15 +49,21 @@ namespace BrightData.Converter
         static double FromUInt32(T data) => GetUInt32(data);
         static double FromInt64(T data) => GetInt64(data);
         static double FromUInt64(T data) => GetUInt64(data);
-        double ConvertGeneric(T data)
+
+        double ConvertGeneric(T data) => FallbackConverter.Convert<double>(data, "double");
+
+        public double Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to double");
-            return (double)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to double", ex);
+            }
         }
 
-        public double Convert(T data) => _converter(data);
         public Type To => typeof(double);
     }
 }

@@ -1,18 +1,26 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
 {
     /// <summary>
-    /// Converts to signed bytes
+    /// Converts to signed byte
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// Floating-point and decimal sources are rounded using System.Convert rounding:
+    /// midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+    /// Values outside the sbyte range — including byte values above 127 — throw a
+    /// <see cref="ConversionException"/>. String sources are parsed using
+    /// <see cref="CultureInfo.InvariantCulture"/>.
+    /// </remarks>
     internal class ConvertToSignedByte<T> : ConverterBase<T>, ICanConvert<T, sbyte>
         where T : notnull
     {
         readonly Func<T, sbyte> _converter;
 
-        public ConvertToSignedByte(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToSignedByte()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
             _converter = typeCode switch
@@ -33,7 +41,7 @@ namespace BrightData.Converter
             };
         }
 
-        static sbyte FromString(T str) => sbyte.Parse(Unsafe.As<T, string>(ref str));
+        static sbyte FromString(T str) => sbyte.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static sbyte FromSingle(T data) => System.Convert.ToSByte(GetSingle(data));
         static sbyte FromDouble(T data) => System.Convert.ToSByte(GetDouble(data));
         static sbyte FromDecimal(T data) => System.Convert.ToSByte(GetDecimal(data));
@@ -44,14 +52,21 @@ namespace BrightData.Converter
         static sbyte FromUInt32(T data) => System.Convert.ToSByte(GetUInt32(data));
         static sbyte FromInt64(T data) => System.Convert.ToSByte(GetInt64(data));
         static sbyte FromUInt64(T data) => System.Convert.ToSByte(GetUInt64(data));
-        sbyte ConvertGeneric(T data)
+
+        sbyte ConvertGeneric(T data) => FallbackConverter.Convert<sbyte>(data, "sbyte");
+
+        public sbyte Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to sbyte");
-            return (sbyte)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to sbyte", ex);
+            }
         }
-        public sbyte Convert(T data) => _converter(data);
+
         public Type To => typeof(sbyte);
     }
 }

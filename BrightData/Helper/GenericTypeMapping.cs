@@ -203,6 +203,14 @@ namespace BrightData.Helper
 				return new TypeConverter<bool, int>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, int>)converter);
 			if(type1 == typeof(bool) && type2 == typeof(long))
 				return new TypeConverter<bool, long>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, long>)converter);
+			if(type1 == typeof(bool) && type2 == typeof(byte))
+				return new TypeConverter<bool, byte>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, byte>)converter);
+			if(type1 == typeof(bool) && type2 == typeof(ushort))
+				return new TypeConverter<bool, ushort>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, ushort>)converter);
+			if(type1 == typeof(bool) && type2 == typeof(uint))
+				return new TypeConverter<bool, uint>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, uint>)converter);
+			if(type1 == typeof(bool) && type2 == typeof(ulong))
+				return new TypeConverter<bool, ulong>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, ulong>)converter);
 			if(type1 == typeof(bool) && type2 == typeof(IndexList))
 				return new TypeConverter<bool, IndexList>((IReadOnlyBuffer<bool>)from, (ICanConvert<bool, IndexList>)converter);
 			if(type1 == typeof(bool) && type2 == typeof(WeightedIndexList))
@@ -241,6 +249,14 @@ namespace BrightData.Helper
 				return new TypeConverter<sbyte, int>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, int>)converter);
 			if(type1 == typeof(sbyte) && type2 == typeof(long))
 				return new TypeConverter<sbyte, long>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, long>)converter);
+			if(type1 == typeof(sbyte) && type2 == typeof(byte))
+				return new TypeConverter<sbyte, byte>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, byte>)converter);
+			if(type1 == typeof(sbyte) && type2 == typeof(ushort))
+				return new TypeConverter<sbyte, ushort>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, ushort>)converter);
+			if(type1 == typeof(sbyte) && type2 == typeof(uint))
+				return new TypeConverter<sbyte, uint>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, uint>)converter);
+			if(type1 == typeof(sbyte) && type2 == typeof(ulong))
+				return new TypeConverter<sbyte, ulong>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, ulong>)converter);
 			if(type1 == typeof(sbyte) && type2 == typeof(IndexList))
 				return new TypeConverter<sbyte, IndexList>((IReadOnlyBuffer<sbyte>)from, (ICanConvert<sbyte, IndexList>)converter);
 			if(type1 == typeof(sbyte) && type2 == typeof(WeightedIndexList))
@@ -279,6 +295,14 @@ namespace BrightData.Helper
 				return new TypeConverter<float, int>((IReadOnlyBuffer<float>)from, (ICanConvert<float, int>)converter);
 			if(type1 == typeof(float) && type2 == typeof(long))
 				return new TypeConverter<float, long>((IReadOnlyBuffer<float>)from, (ICanConvert<float, long>)converter);
+			if(type1 == typeof(float) && type2 == typeof(byte))
+				return new TypeConverter<float, byte>((IReadOnlyBuffer<float>)from, (ICanConvert<float, byte>)converter);
+			if(type1 == typeof(float) && type2 == typeof(ushort))
+				return new TypeConverter<float, ushort>((IReadOnlyBuffer<float>)from, (ICanConvert<float, ushort>)converter);
+			if(type1 == typeof(float) && type2 == typeof(uint))
+				return new TypeConverter<float, uint>((IReadOnlyBuffer<float>)from, (ICanConvert<float, uint>)converter);
+			if(type1 == typeof(float) && type2 == typeof(ulong))
+				return new TypeConverter<float, ulong>((IReadOnlyBuffer<float>)from, (ICanConvert<float, ulong>)converter);
 			if(type1 == typeof(float) && type2 == typeof(IndexList))
 				return new TypeConverter<float, IndexList>((IReadOnlyBuffer<float>)from, (ICanConvert<float, IndexList>)converter);
 			if(type1 == typeof(float) && type2 == typeof(WeightedIndexList))
@@ -317,6 +341,14 @@ namespace BrightData.Helper
 				return new TypeConverter<double, int>((IReadOnlyBuffer<double>)from, (ICanConvert<double, int>)converter);
 			if(type1 == typeof(double) && type2 == typeof(long))
 				return new TypeConverter<double, long>((IReadOnlyBuffer<double>)from, (ICanConvert<double, long>)converter);
+			if(type1 == typeof(double) && type2 == typeof(byte))
+				return new TypeConverter<double, byte>((IReadOnlyBuffer<double>)from, (ICanConvert<double, byte>)converter);
+			if(type1 == typeof(double) && type2 == typeof(ushort))
+				return new TypeConverter<double, ushort>((IReadOnlyBuffer<double>)from, (ICanConvert<double, ushort>)converter);
+			if(type1 == typeof(double) && type2 == typeof(uint))
+				return new TypeConverter<double, uint>((IReadOnlyBuffer<double>)from, (ICanConvert<double, uint>)converter);
+			if(type1 == typeof(double) && type2 == typeof(ulong))
+				return new TypeConverter<double, ulong>((IReadOnlyBuffer<double>)from, (ICanConvert<double, ulong>)converter);
 			if(type1 == typeof(double) && type2 == typeof(IndexList))
 				return new TypeConverter<double, IndexList>((IReadOnlyBuffer<double>)from, (ICanConvert<double, IndexList>)converter);
 			if(type1 == typeof(double) && type2 == typeof(WeightedIndexList))
@@ -355,6 +387,14 @@ namespace BrightData.Helper
 				return new TypeConverter<decimal, int>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, int>)converter);
 			if(type1 == typeof(decimal) && type2 == typeof(long))
 				return new TypeConverter<decimal, long>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, long>)converter);
+			if(type1 == typeof(decimal) && type2 == typeof(byte))
+				return new TypeConverter<decimal, byte>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, byte>)converter);
+			if(type1 == typeof(decimal) && type2 == typeof(ushort))
+				return new TypeConverter<decimal, ushort>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, ushort>)converter);
+			if(type1 == typeof(decimal) && type2 == typeof(uint))
+				return new TypeConverter<decimal, uint>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, uint>)converter);
+			if(type1 == typeof(decimal) && type2 == typeof(ulong))
+				return new TypeConverter<decimal, ulong>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, ulong>)converter);
 			if(type1 == typeof(decimal) && type2 == typeof(IndexList))
 				return new TypeConverter<decimal, IndexList>((IReadOnlyBuffer<decimal>)from, (ICanConvert<decimal, IndexList>)converter);
 			if(type1 == typeof(decimal) && type2 == typeof(WeightedIndexList))
@@ -393,6 +433,14 @@ namespace BrightData.Helper
 				return new TypeConverter<string, int>((IReadOnlyBuffer<string>)from, (ICanConvert<string, int>)converter);
 			if(type1 == typeof(string) && type2 == typeof(long))
 				return new TypeConverter<string, long>((IReadOnlyBuffer<string>)from, (ICanConvert<string, long>)converter);
+			if(type1 == typeof(string) && type2 == typeof(byte))
+				return new TypeConverter<string, byte>((IReadOnlyBuffer<string>)from, (ICanConvert<string, byte>)converter);
+			if(type1 == typeof(string) && type2 == typeof(ushort))
+				return new TypeConverter<string, ushort>((IReadOnlyBuffer<string>)from, (ICanConvert<string, ushort>)converter);
+			if(type1 == typeof(string) && type2 == typeof(uint))
+				return new TypeConverter<string, uint>((IReadOnlyBuffer<string>)from, (ICanConvert<string, uint>)converter);
+			if(type1 == typeof(string) && type2 == typeof(ulong))
+				return new TypeConverter<string, ulong>((IReadOnlyBuffer<string>)from, (ICanConvert<string, ulong>)converter);
 			if(type1 == typeof(string) && type2 == typeof(IndexList))
 				return new TypeConverter<string, IndexList>((IReadOnlyBuffer<string>)from, (ICanConvert<string, IndexList>)converter);
 			if(type1 == typeof(string) && type2 == typeof(WeightedIndexList))
@@ -431,6 +479,14 @@ namespace BrightData.Helper
 				return new TypeConverter<short, int>((IReadOnlyBuffer<short>)from, (ICanConvert<short, int>)converter);
 			if(type1 == typeof(short) && type2 == typeof(long))
 				return new TypeConverter<short, long>((IReadOnlyBuffer<short>)from, (ICanConvert<short, long>)converter);
+			if(type1 == typeof(short) && type2 == typeof(byte))
+				return new TypeConverter<short, byte>((IReadOnlyBuffer<short>)from, (ICanConvert<short, byte>)converter);
+			if(type1 == typeof(short) && type2 == typeof(ushort))
+				return new TypeConverter<short, ushort>((IReadOnlyBuffer<short>)from, (ICanConvert<short, ushort>)converter);
+			if(type1 == typeof(short) && type2 == typeof(uint))
+				return new TypeConverter<short, uint>((IReadOnlyBuffer<short>)from, (ICanConvert<short, uint>)converter);
+			if(type1 == typeof(short) && type2 == typeof(ulong))
+				return new TypeConverter<short, ulong>((IReadOnlyBuffer<short>)from, (ICanConvert<short, ulong>)converter);
 			if(type1 == typeof(short) && type2 == typeof(IndexList))
 				return new TypeConverter<short, IndexList>((IReadOnlyBuffer<short>)from, (ICanConvert<short, IndexList>)converter);
 			if(type1 == typeof(short) && type2 == typeof(WeightedIndexList))
@@ -469,6 +525,14 @@ namespace BrightData.Helper
 				return new TypeConverter<int, int>((IReadOnlyBuffer<int>)from, (ICanConvert<int, int>)converter);
 			if(type1 == typeof(int) && type2 == typeof(long))
 				return new TypeConverter<int, long>((IReadOnlyBuffer<int>)from, (ICanConvert<int, long>)converter);
+			if(type1 == typeof(int) && type2 == typeof(byte))
+				return new TypeConverter<int, byte>((IReadOnlyBuffer<int>)from, (ICanConvert<int, byte>)converter);
+			if(type1 == typeof(int) && type2 == typeof(ushort))
+				return new TypeConverter<int, ushort>((IReadOnlyBuffer<int>)from, (ICanConvert<int, ushort>)converter);
+			if(type1 == typeof(int) && type2 == typeof(uint))
+				return new TypeConverter<int, uint>((IReadOnlyBuffer<int>)from, (ICanConvert<int, uint>)converter);
+			if(type1 == typeof(int) && type2 == typeof(ulong))
+				return new TypeConverter<int, ulong>((IReadOnlyBuffer<int>)from, (ICanConvert<int, ulong>)converter);
 			if(type1 == typeof(int) && type2 == typeof(IndexList))
 				return new TypeConverter<int, IndexList>((IReadOnlyBuffer<int>)from, (ICanConvert<int, IndexList>)converter);
 			if(type1 == typeof(int) && type2 == typeof(WeightedIndexList))
@@ -507,6 +571,14 @@ namespace BrightData.Helper
 				return new TypeConverter<long, int>((IReadOnlyBuffer<long>)from, (ICanConvert<long, int>)converter);
 			if(type1 == typeof(long) && type2 == typeof(long))
 				return new TypeConverter<long, long>((IReadOnlyBuffer<long>)from, (ICanConvert<long, long>)converter);
+			if(type1 == typeof(long) && type2 == typeof(byte))
+				return new TypeConverter<long, byte>((IReadOnlyBuffer<long>)from, (ICanConvert<long, byte>)converter);
+			if(type1 == typeof(long) && type2 == typeof(ushort))
+				return new TypeConverter<long, ushort>((IReadOnlyBuffer<long>)from, (ICanConvert<long, ushort>)converter);
+			if(type1 == typeof(long) && type2 == typeof(uint))
+				return new TypeConverter<long, uint>((IReadOnlyBuffer<long>)from, (ICanConvert<long, uint>)converter);
+			if(type1 == typeof(long) && type2 == typeof(ulong))
+				return new TypeConverter<long, ulong>((IReadOnlyBuffer<long>)from, (ICanConvert<long, ulong>)converter);
 			if(type1 == typeof(long) && type2 == typeof(IndexList))
 				return new TypeConverter<long, IndexList>((IReadOnlyBuffer<long>)from, (ICanConvert<long, IndexList>)converter);
 			if(type1 == typeof(long) && type2 == typeof(WeightedIndexList))
@@ -527,6 +599,190 @@ namespace BrightData.Helper
 				return new TypeConverter<long, DateOnly>((IReadOnlyBuffer<long>)from, (ICanConvert<long, DateOnly>)converter);
 			if(type1 == typeof(long) && type2 == typeof(DateTime))
 				return new TypeConverter<long, DateTime>((IReadOnlyBuffer<long>)from, (ICanConvert<long, DateTime>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(bool))
+				return new TypeConverter<byte, bool>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, bool>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(sbyte))
+				return new TypeConverter<byte, sbyte>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, sbyte>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(float))
+				return new TypeConverter<byte, float>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, float>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(double))
+				return new TypeConverter<byte, double>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, double>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(decimal))
+				return new TypeConverter<byte, decimal>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, decimal>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(string))
+				return new TypeConverter<byte, string>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, string>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(short))
+				return new TypeConverter<byte, short>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, short>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(int))
+				return new TypeConverter<byte, int>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, int>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(long))
+				return new TypeConverter<byte, long>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, long>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(byte))
+				return new TypeConverter<byte, byte>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, byte>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ushort))
+				return new TypeConverter<byte, ushort>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ushort>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(uint))
+				return new TypeConverter<byte, uint>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, uint>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ulong))
+				return new TypeConverter<byte, ulong>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ulong>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(IndexList))
+				return new TypeConverter<byte, IndexList>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, IndexList>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(WeightedIndexList))
+				return new TypeConverter<byte, WeightedIndexList>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, WeightedIndexList>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(BinaryData))
+				return new TypeConverter<byte, BinaryData>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, BinaryData>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ReadOnlyVector<float>))
+				return new TypeConverter<byte, ReadOnlyVector<float>>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ReadOnlyVector<float>>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ReadOnlyMatrix<float>))
+				return new TypeConverter<byte, ReadOnlyMatrix<float>>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ReadOnlyMatrix<float>>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ReadOnlyTensor3D<float>))
+				return new TypeConverter<byte, ReadOnlyTensor3D<float>>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ReadOnlyTensor3D<float>>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(ReadOnlyTensor4D<float>))
+				return new TypeConverter<byte, ReadOnlyTensor4D<float>>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, ReadOnlyTensor4D<float>>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(TimeOnly))
+				return new TypeConverter<byte, TimeOnly>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, TimeOnly>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(DateOnly))
+				return new TypeConverter<byte, DateOnly>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, DateOnly>)converter);
+			if(type1 == typeof(byte) && type2 == typeof(DateTime))
+				return new TypeConverter<byte, DateTime>((IReadOnlyBuffer<byte>)from, (ICanConvert<byte, DateTime>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(bool))
+				return new TypeConverter<ushort, bool>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, bool>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(sbyte))
+				return new TypeConverter<ushort, sbyte>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, sbyte>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(float))
+				return new TypeConverter<ushort, float>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, float>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(double))
+				return new TypeConverter<ushort, double>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, double>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(decimal))
+				return new TypeConverter<ushort, decimal>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, decimal>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(string))
+				return new TypeConverter<ushort, string>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, string>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(short))
+				return new TypeConverter<ushort, short>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, short>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(int))
+				return new TypeConverter<ushort, int>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, int>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(long))
+				return new TypeConverter<ushort, long>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, long>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(byte))
+				return new TypeConverter<ushort, byte>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, byte>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ushort))
+				return new TypeConverter<ushort, ushort>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ushort>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(uint))
+				return new TypeConverter<ushort, uint>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, uint>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ulong))
+				return new TypeConverter<ushort, ulong>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ulong>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(IndexList))
+				return new TypeConverter<ushort, IndexList>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, IndexList>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(WeightedIndexList))
+				return new TypeConverter<ushort, WeightedIndexList>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, WeightedIndexList>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(BinaryData))
+				return new TypeConverter<ushort, BinaryData>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, BinaryData>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ReadOnlyVector<float>))
+				return new TypeConverter<ushort, ReadOnlyVector<float>>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ReadOnlyVector<float>>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ReadOnlyMatrix<float>))
+				return new TypeConverter<ushort, ReadOnlyMatrix<float>>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ReadOnlyMatrix<float>>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ReadOnlyTensor3D<float>))
+				return new TypeConverter<ushort, ReadOnlyTensor3D<float>>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ReadOnlyTensor3D<float>>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(ReadOnlyTensor4D<float>))
+				return new TypeConverter<ushort, ReadOnlyTensor4D<float>>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, ReadOnlyTensor4D<float>>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(TimeOnly))
+				return new TypeConverter<ushort, TimeOnly>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, TimeOnly>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(DateOnly))
+				return new TypeConverter<ushort, DateOnly>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, DateOnly>)converter);
+			if(type1 == typeof(ushort) && type2 == typeof(DateTime))
+				return new TypeConverter<ushort, DateTime>((IReadOnlyBuffer<ushort>)from, (ICanConvert<ushort, DateTime>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(bool))
+				return new TypeConverter<uint, bool>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, bool>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(sbyte))
+				return new TypeConverter<uint, sbyte>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, sbyte>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(float))
+				return new TypeConverter<uint, float>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, float>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(double))
+				return new TypeConverter<uint, double>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, double>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(decimal))
+				return new TypeConverter<uint, decimal>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, decimal>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(string))
+				return new TypeConverter<uint, string>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, string>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(short))
+				return new TypeConverter<uint, short>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, short>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(int))
+				return new TypeConverter<uint, int>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, int>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(long))
+				return new TypeConverter<uint, long>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, long>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(byte))
+				return new TypeConverter<uint, byte>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, byte>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ushort))
+				return new TypeConverter<uint, ushort>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ushort>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(uint))
+				return new TypeConverter<uint, uint>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, uint>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ulong))
+				return new TypeConverter<uint, ulong>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ulong>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(IndexList))
+				return new TypeConverter<uint, IndexList>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, IndexList>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(WeightedIndexList))
+				return new TypeConverter<uint, WeightedIndexList>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, WeightedIndexList>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(BinaryData))
+				return new TypeConverter<uint, BinaryData>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, BinaryData>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ReadOnlyVector<float>))
+				return new TypeConverter<uint, ReadOnlyVector<float>>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ReadOnlyVector<float>>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ReadOnlyMatrix<float>))
+				return new TypeConverter<uint, ReadOnlyMatrix<float>>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ReadOnlyMatrix<float>>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ReadOnlyTensor3D<float>))
+				return new TypeConverter<uint, ReadOnlyTensor3D<float>>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ReadOnlyTensor3D<float>>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(ReadOnlyTensor4D<float>))
+				return new TypeConverter<uint, ReadOnlyTensor4D<float>>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, ReadOnlyTensor4D<float>>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(TimeOnly))
+				return new TypeConverter<uint, TimeOnly>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, TimeOnly>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(DateOnly))
+				return new TypeConverter<uint, DateOnly>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, DateOnly>)converter);
+			if(type1 == typeof(uint) && type2 == typeof(DateTime))
+				return new TypeConverter<uint, DateTime>((IReadOnlyBuffer<uint>)from, (ICanConvert<uint, DateTime>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(bool))
+				return new TypeConverter<ulong, bool>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, bool>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(sbyte))
+				return new TypeConverter<ulong, sbyte>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, sbyte>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(float))
+				return new TypeConverter<ulong, float>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, float>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(double))
+				return new TypeConverter<ulong, double>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, double>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(decimal))
+				return new TypeConverter<ulong, decimal>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, decimal>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(string))
+				return new TypeConverter<ulong, string>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, string>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(short))
+				return new TypeConverter<ulong, short>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, short>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(int))
+				return new TypeConverter<ulong, int>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, int>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(long))
+				return new TypeConverter<ulong, long>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, long>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(byte))
+				return new TypeConverter<ulong, byte>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, byte>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ushort))
+				return new TypeConverter<ulong, ushort>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ushort>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(uint))
+				return new TypeConverter<ulong, uint>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, uint>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ulong))
+				return new TypeConverter<ulong, ulong>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ulong>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(IndexList))
+				return new TypeConverter<ulong, IndexList>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, IndexList>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(WeightedIndexList))
+				return new TypeConverter<ulong, WeightedIndexList>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, WeightedIndexList>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(BinaryData))
+				return new TypeConverter<ulong, BinaryData>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, BinaryData>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ReadOnlyVector<float>))
+				return new TypeConverter<ulong, ReadOnlyVector<float>>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ReadOnlyVector<float>>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ReadOnlyMatrix<float>))
+				return new TypeConverter<ulong, ReadOnlyMatrix<float>>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ReadOnlyMatrix<float>>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ReadOnlyTensor3D<float>))
+				return new TypeConverter<ulong, ReadOnlyTensor3D<float>>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ReadOnlyTensor3D<float>>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(ReadOnlyTensor4D<float>))
+				return new TypeConverter<ulong, ReadOnlyTensor4D<float>>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, ReadOnlyTensor4D<float>>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(TimeOnly))
+				return new TypeConverter<ulong, TimeOnly>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, TimeOnly>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(DateOnly))
+				return new TypeConverter<ulong, DateOnly>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, DateOnly>)converter);
+			if(type1 == typeof(ulong) && type2 == typeof(DateTime))
+				return new TypeConverter<ulong, DateTime>((IReadOnlyBuffer<ulong>)from, (ICanConvert<ulong, DateTime>)converter);
 			if(type1 == typeof(IndexList) && type2 == typeof(bool))
 				return new TypeConverter<IndexList, bool>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, bool>)converter);
 			if(type1 == typeof(IndexList) && type2 == typeof(sbyte))
@@ -545,6 +801,14 @@ namespace BrightData.Helper
 				return new TypeConverter<IndexList, int>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, int>)converter);
 			if(type1 == typeof(IndexList) && type2 == typeof(long))
 				return new TypeConverter<IndexList, long>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, long>)converter);
+			if(type1 == typeof(IndexList) && type2 == typeof(byte))
+				return new TypeConverter<IndexList, byte>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, byte>)converter);
+			if(type1 == typeof(IndexList) && type2 == typeof(ushort))
+				return new TypeConverter<IndexList, ushort>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, ushort>)converter);
+			if(type1 == typeof(IndexList) && type2 == typeof(uint))
+				return new TypeConverter<IndexList, uint>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, uint>)converter);
+			if(type1 == typeof(IndexList) && type2 == typeof(ulong))
+				return new TypeConverter<IndexList, ulong>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, ulong>)converter);
 			if(type1 == typeof(IndexList) && type2 == typeof(IndexList))
 				return new TypeConverter<IndexList, IndexList>((IReadOnlyBuffer<IndexList>)from, (ICanConvert<IndexList, IndexList>)converter);
 			if(type1 == typeof(IndexList) && type2 == typeof(WeightedIndexList))
@@ -583,6 +847,14 @@ namespace BrightData.Helper
 				return new TypeConverter<WeightedIndexList, int>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, int>)converter);
 			if(type1 == typeof(WeightedIndexList) && type2 == typeof(long))
 				return new TypeConverter<WeightedIndexList, long>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, long>)converter);
+			if(type1 == typeof(WeightedIndexList) && type2 == typeof(byte))
+				return new TypeConverter<WeightedIndexList, byte>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, byte>)converter);
+			if(type1 == typeof(WeightedIndexList) && type2 == typeof(ushort))
+				return new TypeConverter<WeightedIndexList, ushort>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, ushort>)converter);
+			if(type1 == typeof(WeightedIndexList) && type2 == typeof(uint))
+				return new TypeConverter<WeightedIndexList, uint>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, uint>)converter);
+			if(type1 == typeof(WeightedIndexList) && type2 == typeof(ulong))
+				return new TypeConverter<WeightedIndexList, ulong>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, ulong>)converter);
 			if(type1 == typeof(WeightedIndexList) && type2 == typeof(IndexList))
 				return new TypeConverter<WeightedIndexList, IndexList>((IReadOnlyBuffer<WeightedIndexList>)from, (ICanConvert<WeightedIndexList, IndexList>)converter);
 			if(type1 == typeof(WeightedIndexList) && type2 == typeof(WeightedIndexList))
@@ -621,6 +893,14 @@ namespace BrightData.Helper
 				return new TypeConverter<BinaryData, int>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, int>)converter);
 			if(type1 == typeof(BinaryData) && type2 == typeof(long))
 				return new TypeConverter<BinaryData, long>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, long>)converter);
+			if(type1 == typeof(BinaryData) && type2 == typeof(byte))
+				return new TypeConverter<BinaryData, byte>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, byte>)converter);
+			if(type1 == typeof(BinaryData) && type2 == typeof(ushort))
+				return new TypeConverter<BinaryData, ushort>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, ushort>)converter);
+			if(type1 == typeof(BinaryData) && type2 == typeof(uint))
+				return new TypeConverter<BinaryData, uint>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, uint>)converter);
+			if(type1 == typeof(BinaryData) && type2 == typeof(ulong))
+				return new TypeConverter<BinaryData, ulong>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, ulong>)converter);
 			if(type1 == typeof(BinaryData) && type2 == typeof(IndexList))
 				return new TypeConverter<BinaryData, IndexList>((IReadOnlyBuffer<BinaryData>)from, (ICanConvert<BinaryData, IndexList>)converter);
 			if(type1 == typeof(BinaryData) && type2 == typeof(WeightedIndexList))
@@ -659,6 +939,14 @@ namespace BrightData.Helper
 				return new TypeConverter<ReadOnlyVector<float>, int>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, int>)converter);
 			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(long))
 				return new TypeConverter<ReadOnlyVector<float>, long>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, long>)converter);
+			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(byte))
+				return new TypeConverter<ReadOnlyVector<float>, byte>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, byte>)converter);
+			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(ushort))
+				return new TypeConverter<ReadOnlyVector<float>, ushort>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, ushort>)converter);
+			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(uint))
+				return new TypeConverter<ReadOnlyVector<float>, uint>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, uint>)converter);
+			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(ulong))
+				return new TypeConverter<ReadOnlyVector<float>, ulong>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, ulong>)converter);
 			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(IndexList))
 				return new TypeConverter<ReadOnlyVector<float>, IndexList>((IReadOnlyBuffer<ReadOnlyVector<float>>)from, (ICanConvert<ReadOnlyVector<float>, IndexList>)converter);
 			if(type1 == typeof(ReadOnlyVector<float>) && type2 == typeof(WeightedIndexList))
@@ -697,6 +985,14 @@ namespace BrightData.Helper
 				return new TypeConverter<ReadOnlyMatrix<float>, int>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, int>)converter);
 			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(long))
 				return new TypeConverter<ReadOnlyMatrix<float>, long>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, long>)converter);
+			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(byte))
+				return new TypeConverter<ReadOnlyMatrix<float>, byte>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, byte>)converter);
+			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(ushort))
+				return new TypeConverter<ReadOnlyMatrix<float>, ushort>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, ushort>)converter);
+			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(uint))
+				return new TypeConverter<ReadOnlyMatrix<float>, uint>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, uint>)converter);
+			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(ulong))
+				return new TypeConverter<ReadOnlyMatrix<float>, ulong>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, ulong>)converter);
 			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(IndexList))
 				return new TypeConverter<ReadOnlyMatrix<float>, IndexList>((IReadOnlyBuffer<ReadOnlyMatrix<float>>)from, (ICanConvert<ReadOnlyMatrix<float>, IndexList>)converter);
 			if(type1 == typeof(ReadOnlyMatrix<float>) && type2 == typeof(WeightedIndexList))
@@ -735,6 +1031,14 @@ namespace BrightData.Helper
 				return new TypeConverter<ReadOnlyTensor3D<float>, int>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, int>)converter);
 			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(long))
 				return new TypeConverter<ReadOnlyTensor3D<float>, long>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, long>)converter);
+			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(byte))
+				return new TypeConverter<ReadOnlyTensor3D<float>, byte>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, byte>)converter);
+			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(ushort))
+				return new TypeConverter<ReadOnlyTensor3D<float>, ushort>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, ushort>)converter);
+			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(uint))
+				return new TypeConverter<ReadOnlyTensor3D<float>, uint>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, uint>)converter);
+			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(ulong))
+				return new TypeConverter<ReadOnlyTensor3D<float>, ulong>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, ulong>)converter);
 			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(IndexList))
 				return new TypeConverter<ReadOnlyTensor3D<float>, IndexList>((IReadOnlyBuffer<ReadOnlyTensor3D<float>>)from, (ICanConvert<ReadOnlyTensor3D<float>, IndexList>)converter);
 			if(type1 == typeof(ReadOnlyTensor3D<float>) && type2 == typeof(WeightedIndexList))
@@ -773,6 +1077,14 @@ namespace BrightData.Helper
 				return new TypeConverter<ReadOnlyTensor4D<float>, int>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, int>)converter);
 			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(long))
 				return new TypeConverter<ReadOnlyTensor4D<float>, long>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, long>)converter);
+			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(byte))
+				return new TypeConverter<ReadOnlyTensor4D<float>, byte>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, byte>)converter);
+			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(ushort))
+				return new TypeConverter<ReadOnlyTensor4D<float>, ushort>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, ushort>)converter);
+			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(uint))
+				return new TypeConverter<ReadOnlyTensor4D<float>, uint>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, uint>)converter);
+			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(ulong))
+				return new TypeConverter<ReadOnlyTensor4D<float>, ulong>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, ulong>)converter);
 			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(IndexList))
 				return new TypeConverter<ReadOnlyTensor4D<float>, IndexList>((IReadOnlyBuffer<ReadOnlyTensor4D<float>>)from, (ICanConvert<ReadOnlyTensor4D<float>, IndexList>)converter);
 			if(type1 == typeof(ReadOnlyTensor4D<float>) && type2 == typeof(WeightedIndexList))
@@ -811,6 +1123,14 @@ namespace BrightData.Helper
 				return new TypeConverter<TimeOnly, int>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, int>)converter);
 			if(type1 == typeof(TimeOnly) && type2 == typeof(long))
 				return new TypeConverter<TimeOnly, long>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, long>)converter);
+			if(type1 == typeof(TimeOnly) && type2 == typeof(byte))
+				return new TypeConverter<TimeOnly, byte>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, byte>)converter);
+			if(type1 == typeof(TimeOnly) && type2 == typeof(ushort))
+				return new TypeConverter<TimeOnly, ushort>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, ushort>)converter);
+			if(type1 == typeof(TimeOnly) && type2 == typeof(uint))
+				return new TypeConverter<TimeOnly, uint>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, uint>)converter);
+			if(type1 == typeof(TimeOnly) && type2 == typeof(ulong))
+				return new TypeConverter<TimeOnly, ulong>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, ulong>)converter);
 			if(type1 == typeof(TimeOnly) && type2 == typeof(IndexList))
 				return new TypeConverter<TimeOnly, IndexList>((IReadOnlyBuffer<TimeOnly>)from, (ICanConvert<TimeOnly, IndexList>)converter);
 			if(type1 == typeof(TimeOnly) && type2 == typeof(WeightedIndexList))
@@ -849,6 +1169,14 @@ namespace BrightData.Helper
 				return new TypeConverter<DateOnly, int>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, int>)converter);
 			if(type1 == typeof(DateOnly) && type2 == typeof(long))
 				return new TypeConverter<DateOnly, long>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, long>)converter);
+			if(type1 == typeof(DateOnly) && type2 == typeof(byte))
+				return new TypeConverter<DateOnly, byte>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, byte>)converter);
+			if(type1 == typeof(DateOnly) && type2 == typeof(ushort))
+				return new TypeConverter<DateOnly, ushort>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, ushort>)converter);
+			if(type1 == typeof(DateOnly) && type2 == typeof(uint))
+				return new TypeConverter<DateOnly, uint>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, uint>)converter);
+			if(type1 == typeof(DateOnly) && type2 == typeof(ulong))
+				return new TypeConverter<DateOnly, ulong>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, ulong>)converter);
 			if(type1 == typeof(DateOnly) && type2 == typeof(IndexList))
 				return new TypeConverter<DateOnly, IndexList>((IReadOnlyBuffer<DateOnly>)from, (ICanConvert<DateOnly, IndexList>)converter);
 			if(type1 == typeof(DateOnly) && type2 == typeof(WeightedIndexList))
@@ -887,6 +1215,14 @@ namespace BrightData.Helper
 				return new TypeConverter<DateTime, int>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, int>)converter);
 			if(type1 == typeof(DateTime) && type2 == typeof(long))
 				return new TypeConverter<DateTime, long>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, long>)converter);
+			if(type1 == typeof(DateTime) && type2 == typeof(byte))
+				return new TypeConverter<DateTime, byte>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, byte>)converter);
+			if(type1 == typeof(DateTime) && type2 == typeof(ushort))
+				return new TypeConverter<DateTime, ushort>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, ushort>)converter);
+			if(type1 == typeof(DateTime) && type2 == typeof(uint))
+				return new TypeConverter<DateTime, uint>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, uint>)converter);
+			if(type1 == typeof(DateTime) && type2 == typeof(ulong))
+				return new TypeConverter<DateTime, ulong>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, ulong>)converter);
 			if(type1 == typeof(DateTime) && type2 == typeof(IndexList))
 				return new TypeConverter<DateTime, IndexList>((IReadOnlyBuffer<DateTime>)from, (ICanConvert<DateTime, IndexList>)converter);
 			if(type1 == typeof(DateTime) && type2 == typeof(WeightedIndexList))
@@ -1075,228 +1411,388 @@ namespace BrightData.Helper
 			throw new NotImplementedException($"Could not create SimpleNumericAnalysis for type {type}");
         }
 
-        internal static ICanConvert ConvertToDecimal(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToDecimal(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToDecimal<bool>(throwOnFailure);
+				return new ConvertToDecimal<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToDecimal<byte>(throwOnFailure);
+				return new ConvertToDecimal<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToDecimal<sbyte>(throwOnFailure);
+				return new ConvertToDecimal<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToDecimal<float>(throwOnFailure);
+				return new ConvertToDecimal<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToDecimal<double>(throwOnFailure);
+				return new ConvertToDecimal<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToDecimal<decimal>(throwOnFailure);
+				return new ConvertToDecimal<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToDecimal<short>(throwOnFailure);
+				return new ConvertToDecimal<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToDecimal<int>(throwOnFailure);
+				return new ConvertToDecimal<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToDecimal<long>(throwOnFailure);
+				return new ConvertToDecimal<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToDecimal<ushort>(throwOnFailure);
+				return new ConvertToDecimal<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToDecimal<uint>(throwOnFailure);
+				return new ConvertToDecimal<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToDecimal<ulong>(throwOnFailure);
+				return new ConvertToDecimal<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToDecimal<string>(throwOnFailure);
+				return new ConvertToDecimal<string>();
 			throw new NotImplementedException($"Could not create ConvertToDecimal for type {type}");
         }
 
-        internal static ICanConvert ConvertToDouble(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToDouble(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToDouble<bool>(throwOnFailure);
+				return new ConvertToDouble<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToDouble<byte>(throwOnFailure);
+				return new ConvertToDouble<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToDouble<sbyte>(throwOnFailure);
+				return new ConvertToDouble<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToDouble<float>(throwOnFailure);
+				return new ConvertToDouble<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToDouble<double>(throwOnFailure);
+				return new ConvertToDouble<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToDouble<decimal>(throwOnFailure);
+				return new ConvertToDouble<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToDouble<short>(throwOnFailure);
+				return new ConvertToDouble<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToDouble<int>(throwOnFailure);
+				return new ConvertToDouble<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToDouble<long>(throwOnFailure);
+				return new ConvertToDouble<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToDouble<ushort>(throwOnFailure);
+				return new ConvertToDouble<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToDouble<uint>(throwOnFailure);
+				return new ConvertToDouble<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToDouble<ulong>(throwOnFailure);
+				return new ConvertToDouble<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToDouble<string>(throwOnFailure);
+				return new ConvertToDouble<string>();
 			throw new NotImplementedException($"Could not create ConvertToDouble for type {type}");
         }
 
-        internal static ICanConvert ConvertToFloat(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToFloat(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToFloat<bool>(throwOnFailure);
+				return new ConvertToFloat<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToFloat<byte>(throwOnFailure);
+				return new ConvertToFloat<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToFloat<sbyte>(throwOnFailure);
+				return new ConvertToFloat<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToFloat<float>(throwOnFailure);
+				return new ConvertToFloat<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToFloat<double>(throwOnFailure);
+				return new ConvertToFloat<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToFloat<decimal>(throwOnFailure);
+				return new ConvertToFloat<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToFloat<short>(throwOnFailure);
+				return new ConvertToFloat<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToFloat<int>(throwOnFailure);
+				return new ConvertToFloat<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToFloat<long>(throwOnFailure);
+				return new ConvertToFloat<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToFloat<ushort>(throwOnFailure);
+				return new ConvertToFloat<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToFloat<uint>(throwOnFailure);
+				return new ConvertToFloat<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToFloat<ulong>(throwOnFailure);
+				return new ConvertToFloat<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToFloat<string>(throwOnFailure);
+				return new ConvertToFloat<string>();
 			throw new NotImplementedException($"Could not create ConvertToFloat for type {type}");
         }
 
-        internal static ICanConvert ConvertToInt(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToInt(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToInt<bool>(throwOnFailure);
+				return new ConvertToInt<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToInt<byte>(throwOnFailure);
+				return new ConvertToInt<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToInt<sbyte>(throwOnFailure);
+				return new ConvertToInt<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToInt<float>(throwOnFailure);
+				return new ConvertToInt<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToInt<double>(throwOnFailure);
+				return new ConvertToInt<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToInt<decimal>(throwOnFailure);
+				return new ConvertToInt<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToInt<short>(throwOnFailure);
+				return new ConvertToInt<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToInt<int>(throwOnFailure);
+				return new ConvertToInt<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToInt<long>(throwOnFailure);
+				return new ConvertToInt<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToInt<ushort>(throwOnFailure);
+				return new ConvertToInt<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToInt<uint>(throwOnFailure);
+				return new ConvertToInt<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToInt<ulong>(throwOnFailure);
+				return new ConvertToInt<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToInt<string>(throwOnFailure);
+				return new ConvertToInt<string>();
 			throw new NotImplementedException($"Could not create ConvertToInt for type {type}");
         }
 
-        internal static ICanConvert ConvertToLong(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToLong(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToLong<bool>(throwOnFailure);
+				return new ConvertToLong<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToLong<byte>(throwOnFailure);
+				return new ConvertToLong<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToLong<sbyte>(throwOnFailure);
+				return new ConvertToLong<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToLong<float>(throwOnFailure);
+				return new ConvertToLong<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToLong<double>(throwOnFailure);
+				return new ConvertToLong<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToLong<decimal>(throwOnFailure);
+				return new ConvertToLong<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToLong<short>(throwOnFailure);
+				return new ConvertToLong<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToLong<int>(throwOnFailure);
+				return new ConvertToLong<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToLong<long>(throwOnFailure);
+				return new ConvertToLong<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToLong<ushort>(throwOnFailure);
+				return new ConvertToLong<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToLong<uint>(throwOnFailure);
+				return new ConvertToLong<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToLong<ulong>(throwOnFailure);
+				return new ConvertToLong<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToLong<string>(throwOnFailure);
+				return new ConvertToLong<string>();
 			throw new NotImplementedException($"Could not create ConvertToLong for type {type}");
         }
 
-         internal static ICanConvert ConvertToShort(Type type, bool throwOnFailure = false)
+         internal static ICanConvert ConvertToShort(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToShort<bool>(throwOnFailure);
+				return new ConvertToShort<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToShort<byte>(throwOnFailure);
+				return new ConvertToShort<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToShort<sbyte>(throwOnFailure);
+				return new ConvertToShort<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToShort<float>(throwOnFailure);
+				return new ConvertToShort<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToShort<double>(throwOnFailure);
+				return new ConvertToShort<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToShort<decimal>(throwOnFailure);
+				return new ConvertToShort<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToShort<short>(throwOnFailure);
+				return new ConvertToShort<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToShort<int>(throwOnFailure);
+				return new ConvertToShort<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToShort<long>(throwOnFailure);
+				return new ConvertToShort<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToShort<ushort>(throwOnFailure);
+				return new ConvertToShort<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToShort<uint>(throwOnFailure);
+				return new ConvertToShort<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToShort<ulong>(throwOnFailure);
+				return new ConvertToShort<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToShort<string>(throwOnFailure);
+				return new ConvertToShort<string>();
 			throw new NotImplementedException($"Could not create ConvertToShort for type {type}");
         }
 
-        internal static ICanConvert ConvertToSignedByte(Type type, bool throwOnFailure = false)
+        internal static ICanConvert ConvertToSignedByte(Type type)
         {
 			var typeCode = Type.GetTypeCode(type);
 			if(typeCode == TypeCode.Boolean)
-				return new ConvertToSignedByte<bool>(throwOnFailure);
+				return new ConvertToSignedByte<bool>();
 			if(typeCode == TypeCode.Byte)
-				return new ConvertToSignedByte<byte>(throwOnFailure);
+				return new ConvertToSignedByte<byte>();
 			if(typeCode == TypeCode.SByte)
-				return new ConvertToSignedByte<sbyte>(throwOnFailure);
+				return new ConvertToSignedByte<sbyte>();
 			if(typeCode == TypeCode.Single)
-				return new ConvertToSignedByte<float>(throwOnFailure);
+				return new ConvertToSignedByte<float>();
 			if(typeCode == TypeCode.Double)
-				return new ConvertToSignedByte<double>(throwOnFailure);
+				return new ConvertToSignedByte<double>();
 			if(typeCode == TypeCode.Decimal)
-				return new ConvertToSignedByte<decimal>(throwOnFailure);
+				return new ConvertToSignedByte<decimal>();
 			if(typeCode == TypeCode.Int16)
-				return new ConvertToSignedByte<short>(throwOnFailure);
+				return new ConvertToSignedByte<short>();
 			if(typeCode == TypeCode.Int32)
-				return new ConvertToSignedByte<int>(throwOnFailure);
+				return new ConvertToSignedByte<int>();
 			if(typeCode == TypeCode.Int64)
-				return new ConvertToSignedByte<long>(throwOnFailure);
+				return new ConvertToSignedByte<long>();
 			if(typeCode == TypeCode.UInt16)
-				return new ConvertToSignedByte<ushort>(throwOnFailure);
+				return new ConvertToSignedByte<ushort>();
 			if(typeCode == TypeCode.UInt32)
-				return new ConvertToSignedByte<uint>(throwOnFailure);
+				return new ConvertToSignedByte<uint>();
 			if(typeCode == TypeCode.UInt64)
-				return new ConvertToSignedByte<ulong>(throwOnFailure);
+				return new ConvertToSignedByte<ulong>();
 			if(typeCode == TypeCode.String)
-				return new ConvertToSignedByte<string>(throwOnFailure);
+				return new ConvertToSignedByte<string>();
 			throw new NotImplementedException($"Could not create ConvertToSignedByte for type {type}");
+        }
+
+        internal static ICanConvert ConvertToByte(Type type)
+        {
+			var typeCode = Type.GetTypeCode(type);
+			if(typeCode == TypeCode.Boolean)
+				return new ConvertToByte<bool>();
+			if(typeCode == TypeCode.Byte)
+				return new ConvertToByte<byte>();
+			if(typeCode == TypeCode.SByte)
+				return new ConvertToByte<sbyte>();
+			if(typeCode == TypeCode.Single)
+				return new ConvertToByte<float>();
+			if(typeCode == TypeCode.Double)
+				return new ConvertToByte<double>();
+			if(typeCode == TypeCode.Decimal)
+				return new ConvertToByte<decimal>();
+			if(typeCode == TypeCode.Int16)
+				return new ConvertToByte<short>();
+			if(typeCode == TypeCode.Int32)
+				return new ConvertToByte<int>();
+			if(typeCode == TypeCode.Int64)
+				return new ConvertToByte<long>();
+			if(typeCode == TypeCode.UInt16)
+				return new ConvertToByte<ushort>();
+			if(typeCode == TypeCode.UInt32)
+				return new ConvertToByte<uint>();
+			if(typeCode == TypeCode.UInt64)
+				return new ConvertToByte<ulong>();
+			if(typeCode == TypeCode.String)
+				return new ConvertToByte<string>();
+			throw new NotImplementedException($"Could not create ConvertToByte for type {type}");
+        }
+
+        internal static ICanConvert ConvertToUShort(Type type)
+        {
+			var typeCode = Type.GetTypeCode(type);
+			if(typeCode == TypeCode.Boolean)
+				return new ConvertToUShort<bool>();
+			if(typeCode == TypeCode.Byte)
+				return new ConvertToUShort<byte>();
+			if(typeCode == TypeCode.SByte)
+				return new ConvertToUShort<sbyte>();
+			if(typeCode == TypeCode.Single)
+				return new ConvertToUShort<float>();
+			if(typeCode == TypeCode.Double)
+				return new ConvertToUShort<double>();
+			if(typeCode == TypeCode.Decimal)
+				return new ConvertToUShort<decimal>();
+			if(typeCode == TypeCode.Int16)
+				return new ConvertToUShort<short>();
+			if(typeCode == TypeCode.Int32)
+				return new ConvertToUShort<int>();
+			if(typeCode == TypeCode.Int64)
+				return new ConvertToUShort<long>();
+			if(typeCode == TypeCode.UInt16)
+				return new ConvertToUShort<ushort>();
+			if(typeCode == TypeCode.UInt32)
+				return new ConvertToUShort<uint>();
+			if(typeCode == TypeCode.UInt64)
+				return new ConvertToUShort<ulong>();
+			if(typeCode == TypeCode.String)
+				return new ConvertToUShort<string>();
+			throw new NotImplementedException($"Could not create ConvertToUShort for type {type}");
+        }
+
+        internal static ICanConvert ConvertToUInt(Type type)
+        {
+			var typeCode = Type.GetTypeCode(type);
+			if(typeCode == TypeCode.Boolean)
+				return new ConvertToUInt<bool>();
+			if(typeCode == TypeCode.Byte)
+				return new ConvertToUInt<byte>();
+			if(typeCode == TypeCode.SByte)
+				return new ConvertToUInt<sbyte>();
+			if(typeCode == TypeCode.Single)
+				return new ConvertToUInt<float>();
+			if(typeCode == TypeCode.Double)
+				return new ConvertToUInt<double>();
+			if(typeCode == TypeCode.Decimal)
+				return new ConvertToUInt<decimal>();
+			if(typeCode == TypeCode.Int16)
+				return new ConvertToUInt<short>();
+			if(typeCode == TypeCode.Int32)
+				return new ConvertToUInt<int>();
+			if(typeCode == TypeCode.Int64)
+				return new ConvertToUInt<long>();
+			if(typeCode == TypeCode.UInt16)
+				return new ConvertToUInt<ushort>();
+			if(typeCode == TypeCode.UInt32)
+				return new ConvertToUInt<uint>();
+			if(typeCode == TypeCode.UInt64)
+				return new ConvertToUInt<ulong>();
+			if(typeCode == TypeCode.String)
+				return new ConvertToUInt<string>();
+			throw new NotImplementedException($"Could not create ConvertToUInt for type {type}");
+        }
+
+        internal static ICanConvert ConvertToULong(Type type)
+        {
+			var typeCode = Type.GetTypeCode(type);
+			if(typeCode == TypeCode.Boolean)
+				return new ConvertToULong<bool>();
+			if(typeCode == TypeCode.Byte)
+				return new ConvertToULong<byte>();
+			if(typeCode == TypeCode.SByte)
+				return new ConvertToULong<sbyte>();
+			if(typeCode == TypeCode.Single)
+				return new ConvertToULong<float>();
+			if(typeCode == TypeCode.Double)
+				return new ConvertToULong<double>();
+			if(typeCode == TypeCode.Decimal)
+				return new ConvertToULong<decimal>();
+			if(typeCode == TypeCode.Int16)
+				return new ConvertToULong<short>();
+			if(typeCode == TypeCode.Int32)
+				return new ConvertToULong<int>();
+			if(typeCode == TypeCode.Int64)
+				return new ConvertToULong<long>();
+			if(typeCode == TypeCode.UInt16)
+				return new ConvertToULong<ushort>();
+			if(typeCode == TypeCode.UInt32)
+				return new ConvertToULong<uint>();
+			if(typeCode == TypeCode.UInt64)
+				return new ConvertToULong<ulong>();
+			if(typeCode == TypeCode.String)
+				return new ConvertToULong<string>();
+			throw new NotImplementedException($"Could not create ConvertToULong for type {type}");
+        }
+
+        internal static ICanConvert ConvertToString(Type type)
+        {
+			var typeCode = Type.GetTypeCode(type);
+			if(typeCode == TypeCode.Boolean)
+				return new ConvertToString<bool>();
+			if(typeCode == TypeCode.Byte)
+				return new ConvertToString<byte>();
+			if(typeCode == TypeCode.SByte)
+				return new ConvertToString<sbyte>();
+			if(typeCode == TypeCode.Single)
+				return new ConvertToString<float>();
+			if(typeCode == TypeCode.Double)
+				return new ConvertToString<double>();
+			if(typeCode == TypeCode.Decimal)
+				return new ConvertToString<decimal>();
+			if(typeCode == TypeCode.Int16)
+				return new ConvertToString<short>();
+			if(typeCode == TypeCode.Int32)
+				return new ConvertToString<int>();
+			if(typeCode == TypeCode.Int64)
+				return new ConvertToString<long>();
+			if(typeCode == TypeCode.UInt16)
+				return new ConvertToString<ushort>();
+			if(typeCode == TypeCode.UInt32)
+				return new ConvertToString<uint>();
+			if(typeCode == TypeCode.UInt64)
+				return new ConvertToString<ulong>();
+			if(typeCode == TypeCode.String)
+				return new ConvertToString<string>();
+			throw new NotImplementedException($"Could not create ConvertToString for type {type}");
         }
 
         internal static IAppendBlocks ColumnFilter(Type type, uint columnIndex, BrightDataType columnType, HashSet<uint> nonConformingRowIndices, IDataTypeSpecification typeSpecification)

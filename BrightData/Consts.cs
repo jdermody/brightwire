@@ -46,9 +46,9 @@
         public const int DefaultMaxBlocksInMemory = 4096;
 
         /// <summary>
-        /// Default max write count
+        /// Default max write count (alias of <see cref="MaxWriteCount"/>)
         /// </summary>
-        public const uint MaxMetaDataWriteCount = 100;
+        public const uint MaxMetaDataWriteCount = MaxWriteCount;
 
         /// <summary>
         /// Maximum size in bytes to allocate data on the stack (via stackalloc)

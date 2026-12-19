@@ -100,5 +100,6 @@
         public uint InfinityCount { get; }
         public double MinValue { get; }
         public double MaxValue { get; }
+        public bool HasFiniteValues { get; }
     }
 }

@@ -23,18 +23,18 @@ namespace BrightData.Buffer
         public uint EndOffset => StartOffset + Size;
 
         /// <summary>
-        /// Checks if a position is within the range
+        /// Checks if a position is within the range (half-open: [StartOffset, EndOffset))
         /// </summary>
         /// <param name="position"></param>
         /// <returns></returns>
-        public bool Intersects(uint position) => position >= StartOffset && position <= EndOffset;
+        public bool Intersects(uint position) => position >= StartOffset && position < EndOffset;
 
         /// <summary>
         /// Checks if another range is contained within this range
         /// </summary>
         /// <param name="other"></param>
         /// <returns></returns>
-        public bool Contains(in OffsetAndSize other) => Intersects(other.StartOffset) && Intersects(other.EndOffset);
+        public bool Contains(in OffsetAndSize other) => other.StartOffset >= StartOffset && other.EndOffset <= EndOffset;
 
         /// <inheritdoc />
         public int CompareTo(OffsetAndSize other)

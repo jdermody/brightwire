@@ -25,20 +25,22 @@ namespace BrightData.Analysis
 
         protected void AddString(string? str)
         {
-            if (str != null) {
-                if (_valueCount.TryGetValue(str, out var count))
-                    _valueCount[str] = count + 1;
-                else
-                    _valueCount.Add(str, 1);
-                ++Total;
-                if (count > _highestCount) {
-                    _highestCount = count;
-                    _mostFrequent = str;
-                }
+            if (str is null)
+                return;
+
+            var count = _valueCount.TryGetValue(str, out var existing) ? existing + 1 : 1UL;
+            _valueCount[str] = count;
+            ++Total;
+
+            // a value must occur at least twice to be considered most frequent,
+            // and ties are won by whichever value reaches the count first
+            if (count > 1 && count > _highestCount) {
+                _highestCount = count;
+                _mostFrequent = str;
             }
         }
 
-        public void AddObject(object obj) => AddString(obj.ToString());
+        public virtual void AddObject(object obj) => AddString(obj.ToString());
 
         public void Append(ReadOnlySpan<T> block)
         {

@@ -20,9 +20,11 @@ namespace BrightData.Buffer.Vectorisation
             var str = item.ToString() ?? string.Empty;
             if (!_table.TryGetValue(str, out var index))
             {
-                _table.Add(str, index = (uint)_table.Count);
+                // Check bounds before mutating the table so a rejected category cannot poison it
+                index = (uint)_table.Count;
                 if (index >= buffer.Length)
                     throw new ArgumentException("Expected max size of vectorisation to be able to handle all possible values", nameof(buffer));
+                _table.Add(str, index);
             }
             buffer[(int)index] = 1f;
         }

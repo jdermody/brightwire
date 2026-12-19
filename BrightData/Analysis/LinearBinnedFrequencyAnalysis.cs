@@ -10,8 +10,10 @@ namespace BrightData.Analysis
     internal class LinearBinnedFrequencyAnalysis<T>(T min, T max, uint numBins)
         where T : unmanaged, INumber<T>, IBinaryFloatingPointIeee754<T>
     {
-        readonly T _step = (max - min) / T.CreateTruncating(numBins);
-        readonly ulong[] _bins = new ulong[numBins];
+        // guard against degenerate configurations, which would otherwise produce a zero
+        // or negative step and break bin assignment
+        readonly T _step = max > min && numBins > 0 ? (max - min) / T.CreateTruncating(numBins) : T.One;
+        readonly ulong[] _bins = numBins > 0 ? new ulong[numBins] : [];
         ulong _belowRange = 0, _aboveRange = 0;
 
         public void Add(T val)
@@ -23,10 +25,14 @@ namespace BrightData.Analysis
                 _belowRange++;
             else if (val > max)
                 _aboveRange++;
-            else {
-                var binIndex = Convert.ToInt32((val - min) / _step);
+            else if (_bins.Length > 0) {
+                // truncate rather than round, so that a value is placed in the bin whose
+                // range actually contains it
+                var binIndex = Convert.ToInt32(T.Floor((val - min) / _step));
                 if (binIndex >= _bins.Length)
-                    --binIndex;
+                    binIndex = _bins.Length - 1;
+                else if (binIndex < 0)
+                    binIndex = 0;
                 _bins[binIndex]++;
             }
         }

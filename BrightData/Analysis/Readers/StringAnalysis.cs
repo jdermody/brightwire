@@ -9,8 +9,8 @@ namespace BrightData.Analysis.Readers
     {
         internal StringAnalysis(MetaData metadata) : base(metadata)
         {
-            MinLength = metadata.GetNullable<uint>(Consts.MinLength);
-            MaxLength = metadata.GetNullable<uint>(Consts.MaxLength);
+            MinLength = metadata.GetNullableValue<uint>(Consts.MinLength);
+            MaxLength = metadata.GetNullableValue<uint>(Consts.MaxLength);
         }
 
         /// <summary>

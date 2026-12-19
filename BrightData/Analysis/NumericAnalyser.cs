@@ -17,8 +17,30 @@ namespace BrightData.Analysis
 		T _mode, _l2;
 		ulong _highestCount;
 
+        /// <summary>
+        /// Number of NaN values observed, which are excluded from the analysis
+        /// </summary>
+        public uint NanCount { get; private set; }
+
+        /// <summary>
+        /// Number of positive or negative infinite values observed, which are excluded
+        /// from the analysis
+        /// </summary>
+        public uint InfinityCount { get; private set; }
+
         public override void Add(T value)
 		{
+            // NaN and infinite values poison the mean, variance and norms, so they are
+            // counted separately and excluded from the analysis
+            if (T.IsNaN(value)) {
+                ++NanCount;
+                return;
+            }
+            if (T.IsInfinity(value)) {
+                ++InfinityCount;
+                return;
+            }
+
 			base.Add(value);
 
 			// find the min and the max
@@ -33,7 +55,9 @@ namespace BrightData.Analysis
             else
                 _distinct.Add(value, count = 1);
 
-            if (count > _highestCount) {
+            // a value must occur at least twice to be considered the mode,
+            // matching the behaviour of FrequencyAnalyser.MostFrequent
+            if (count > 1 && count > _highestCount) {
                 _highestCount = count;
                 _mode = value;
             }
@@ -95,7 +119,9 @@ namespace BrightData.Analysis
         {
             get
             {
-                if (_distinct.Count > 0)
+                // null unless some value occurred at least twice, matching the behaviour
+                // of FrequencyAnalyser.MostFrequent
+                if (_highestCount > 1)
                     return _mode;
                 return null;
             }
@@ -104,10 +130,10 @@ namespace BrightData.Analysis
         public void AddObject(object obj)
         {
             var str = obj.ToString();
-            if (str != null) {
-                var val = T.Parse(str, null);
+            // parse with the invariant culture and skip values that cannot be parsed,
+            // rather than throwing on malformed input
+            if (str != null && T.TryParse(str, CultureInfo.InvariantCulture, out var val))
                 Add(val);
-            }
         }
 
         static double? CreateNullable(T? value)
@@ -149,8 +175,6 @@ namespace BrightData.Analysis
 
                 var formatProvider = CultureInfo.InvariantCulture.NumberFormat;
                 foreach (var (s, e, c) in bin.ContinuousFrequency) {
-                    if (c == 0 && (T.IsNegativeInfinity(s) || T.IsPositiveInfinity(e)))
-                        continue;
                     var start = T.IsNegativeInfinity(s) ? "-∞" : s.ToString("G17", formatProvider);
                     var end = T.IsPositiveInfinity(e) ? "∞" : e.ToString("G17", formatProvider);
                     metadata.Set($"{Consts.FrequencyRangePrefix}{start}/{end}", double.CreateChecked(T.CreateTruncating(c) / total));

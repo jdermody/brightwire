@@ -91,6 +91,13 @@ namespace BrightData.Buffer.Composite
 
         public override void Append(ReadOnlySpan<T> inputBlock)
         {
+            if (ConstraintValidator is not null)
+            {
+                // The bulk write path cannot validate individual items - use the per-item path instead
+                base.Append(inputBlock);
+                return;
+            }
+
             while (inputBlock.Length > 0)
             {
                 var block = EnsureCurrentBlock();
@@ -101,7 +108,7 @@ namespace BrightData.Buffer.Composite
                 {
                     foreach (var item in itemsToWrite)
                     {
-                        if (_distinct?.Add(item) == true && _distinct.Count >= _maxDistinctItems)
+                        if (_distinct?.Add(item) == true && _distinct.Count > _maxDistinctItems)
                         {
                             _distinct = null;
                             break;

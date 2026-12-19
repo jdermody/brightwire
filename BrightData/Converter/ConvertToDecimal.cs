@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
@@ -6,13 +7,18 @@ namespace BrightData.Converter
     /// <summary>
     /// Converts to decimal
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// Values outside the decimal range throw a <see cref="ConversionException"/>.
+    /// String sources are parsed using <see cref="CultureInfo.InvariantCulture"/>;
+    /// malformed strings throw a <see cref="ConversionException"/>.
+    /// </remarks>
     internal class ConvertToDecimal<T> : ConverterBase<T>, ICanConvert<T, decimal>
         where T : notnull
     {
         readonly Func<T, decimal> _converter;
 
-        public ConvertToDecimal(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToDecimal()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
             _converter = typeCode switch
@@ -33,26 +39,32 @@ namespace BrightData.Converter
             };
         }
 
-        static decimal FromString(T str)  => decimal.Parse(Unsafe.As<T, string>(ref str));
+        static decimal FromString(T str) => decimal.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static decimal FromSingle(T data) => System.Convert.ToDecimal(GetSingle(data));
         static decimal FromDouble(T data) => System.Convert.ToDecimal(GetDouble(data));
-        static decimal FromSByte(T data)  => GetSByte(data);
-        static decimal FromByte(T data)   => GetByte(data);
-        static decimal FromInt16(T data)  => GetInt16(data);
+        static decimal FromSByte(T data) => GetSByte(data);
+        static decimal FromByte(T data) => GetByte(data);
+        static decimal FromInt16(T data) => GetInt16(data);
         static decimal FromUInt16(T data) => GetUInt16(data);
-        static decimal FromInt32(T data)  => GetInt32(data);
+        static decimal FromInt32(T data) => GetInt32(data);
         static decimal FromUInt32(T data) => GetUInt32(data);
-        static decimal FromInt64(T data)  => GetInt64(data);
+        static decimal FromInt64(T data) => GetInt64(data);
         static decimal FromUInt64(T data) => GetUInt64(data);
-        decimal ConvertGeneric(T data)
+
+        decimal ConvertGeneric(T data) => FallbackConverter.Convert<decimal>(data, "decimal");
+
+        public decimal Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to decimal");
-            return (decimal)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to decimal", ex);
+            }
         }
 
-        public decimal Convert(T data) => _converter(data);
         public Type To => typeof(decimal);
     }
 }

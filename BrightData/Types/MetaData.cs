@@ -88,7 +88,10 @@ namespace BrightData.Types
         }
 
         /// <summary>
-        /// Returns a typed nullable value
+        /// Returns a typed nullable value. Note that for value types, <c>T?</c> on an
+        /// unconstrained type parameter is simply <c>T</c>, so a missing value returns
+        /// <c>default(T)</c> rather than null - use <see cref="GetNullableValue{T}(string)"/>
+        /// to get a true <see cref="System.Nullable{T}"/> result
         /// </summary>
         /// <param name="name">Name of the value</param>
         /// <typeparam name="T"></typeparam>
@@ -98,6 +101,20 @@ namespace BrightData.Types
             if (_values.TryGetValue(name, out var obj))
                 return (T)obj;
             return default;
+        }
+
+        /// <summary>
+        /// Returns a typed nullable value, or null if the value has not been set. The struct
+        /// constraint ensures that value types receive a true <see cref="System.Nullable{T}"/>
+        /// </summary>
+        /// <param name="name">Name of the value</param>
+        /// <typeparam name="T">Type of the value</typeparam>
+        /// <returns></returns>
+        public T? GetNullableValue<T>(string name) where T : struct
+        {
+            if (_values.TryGetValue(name, out var obj))
+                return (T)obj;
+            return null;
         }
 
         /// <summary>

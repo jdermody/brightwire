@@ -10,9 +10,9 @@ namespace BrightData.Analysis.Readers
     {
         internal IndexAnalysis(MetaData metaData)
         {
-            MinIndex = metaData.GetNullable<uint>(Consts.MinIndex);
-            MaxIndex = metaData.GetNullable<uint>(Consts.MaxIndex);
-            NumDistinct = metaData.GetNullable<uint>(Consts.NumDistinct);
+            MinIndex = metaData.GetNullableValue<uint>(Consts.MinIndex);
+            MaxIndex = metaData.GetNullableValue<uint>(Consts.MaxIndex);
+            NumDistinct = metaData.GetNullableValue<uint>(Consts.NumDistinct);
             Frequency = [
                 ..metaData.GetStringsWithPrefix(Consts.FrequencyPrefix)
                 .Select(k => (Label: k[Consts.FrequencyPrefix.Length..], Value: metaData.GetOrThrow<double>(k)))

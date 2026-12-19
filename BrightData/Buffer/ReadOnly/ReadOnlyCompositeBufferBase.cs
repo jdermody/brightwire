@@ -12,7 +12,7 @@ namespace BrightData.Buffer.ReadOnly
     /// Read only composite buffer base class
     /// </summary>
     /// <typeparam name="T"></typeparam>
-    internal abstract class ReadOnlyCompositeBufferBase<T> : TypedBufferBase<T>, IReadOnlyBuffer<T> where T : notnull
+    internal abstract class ReadOnlyCompositeBufferBase<T> : TypedBufferBase<T>, IReadOnlyBuffer<T>, IDisposable where T : notnull
     {
         readonly Stream _stream;
         readonly (long Position, uint Size)[] _blockData;
@@ -37,6 +37,12 @@ namespace BrightData.Buffer.ReadOnly
         public uint BlockCount { get; }
         public Type DataType => typeof(T);
         public uint[] BlockSizes { get; }
+
+        public void Dispose()
+        {
+            GC.SuppressFinalize(this);
+            _lock.Dispose();
+        }
 
         public async Task ForEachBlock(BlockCallback<T> callback, CancellationToken ct = default)
         {

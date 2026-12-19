@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Globalization;
 using System.Runtime.CompilerServices;
 
 namespace BrightData.Converter
@@ -6,16 +7,23 @@ namespace BrightData.Converter
     /// <summary>
     /// Converts to int
     /// </summary>
-    /// <typeparam name="T"></typeparam>
+    /// <typeparam name="T">Source type</typeparam>
+    /// <remarks>
+    /// Floating-point and decimal sources are rounded using System.Convert rounding:
+    /// midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+    /// Values outside the int range throw a <see cref="ConversionException"/>.
+    /// String sources are parsed using <see cref="CultureInfo.InvariantCulture"/>.
+    /// </remarks>
     internal class ConvertToInt<T> : ConverterBase<T>, ICanConvert<T, int>
         where T : notnull
     {
         readonly Func<T, int> _converter;
 
-        public ConvertToInt(bool throwOnFailure = false) : base(throwOnFailure)
+        public ConvertToInt()
         {
             var typeCode = Type.GetTypeCode(typeof(T));
-            _converter = typeCode switch {
+            _converter = typeCode switch
+            {
                 TypeCode.String  => FromString,
                 TypeCode.Single  => FromSingle,
                 TypeCode.Double  => FromDouble,
@@ -32,7 +40,7 @@ namespace BrightData.Converter
             };
         }
 
-        static int FromString(T str) => int.Parse(Unsafe.As<T, string>(ref str));
+        static int FromString(T str) => int.Parse(Unsafe.As<T, string>(ref str), CultureInfo.InvariantCulture);
         static int FromSingle(T data) => System.Convert.ToInt32(GetSingle(data));
         static int FromDouble(T data) => System.Convert.ToInt32(GetDouble(data));
         static int FromDecimal(T data) => System.Convert.ToInt32(GetDecimal(data));
@@ -43,14 +51,21 @@ namespace BrightData.Converter
         static int FromUInt32(T data) => System.Convert.ToInt32(GetUInt32(data));
         static int FromInt64(T data) => System.Convert.ToInt32(GetInt64(data));
         static int FromUInt64(T data) => System.Convert.ToInt32(GetUInt64(data));
-        int ConvertGeneric(T data)
+
+        int ConvertGeneric(T data) => FallbackConverter.Convert<int>(data, "int");
+
+        public int Convert(T data)
         {
-            var (ret, wasConverted) = (_genericConverter ??= new()).ConvertValue(data);
-            if(!wasConverted && _throwOnFailure || ret == null)
-                throw new ArgumentException($"Could not convert {data} to int");
-            return (int)ret;
+            try
+            {
+                return _converter(data);
+            }
+            catch (Exception ex) when (ex is FormatException or OverflowException)
+            {
+                throw new ConversionException($"Could not convert {data} to int", ex);
+            }
         }
-        public int Convert(T data) => _converter(data);
+
         public Type To => typeof(int);
     }
 }

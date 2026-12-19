@@ -15,14 +15,14 @@ namespace BrightData.Analysis.Readers
             Min                = metaData.GetOrThrow<double>(Consts.Min);
             Max                = metaData.GetOrThrow<double>(Consts.Max);
             Mean               = metaData.GetOrThrow<double>(Consts.Mean);
-            SampleVariance     = metaData.GetNullable<double>(Consts.SampleVariance);
-            SampleStdDev       = metaData.GetNullable<double>(Consts.SampleStdDev);
-            PopulationVariance = metaData.GetNullable<double>(Consts.PopulationVariance);
-            PopulationStdDev   = metaData.GetNullable<double>(Consts.PopulationStdDev);
-            Median             = metaData.GetNullable<double>(Consts.Median);
-            Mode               = metaData.GetNullable<double>(Consts.Mode);
+            SampleVariance     = metaData.GetNullableValue<double>(Consts.SampleVariance);
+            SampleStdDev       = metaData.GetNullableValue<double>(Consts.SampleStdDev);
+            PopulationVariance = metaData.GetNullableValue<double>(Consts.PopulationVariance);
+            PopulationStdDev   = metaData.GetNullableValue<double>(Consts.PopulationStdDev);
+            Median             = metaData.GetNullableValue<double>(Consts.Median);
+            Mode               = metaData.GetNullableValue<double>(Consts.Mode);
             Total              = metaData.GetOrThrow<ulong>(Consts.Total);
-            NumDistinct        = metaData.GetNullable<uint>(Consts.NumDistinct);
+            NumDistinct        = metaData.GetNullableValue<uint>(Consts.NumDistinct) ?? 0;
             Frequency          = Get(Consts.FrequencyPrefix, metaData);
             FrequencyRange     = Get(Consts.FrequencyRangePrefix, metaData);
         }

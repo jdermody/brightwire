@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Globalization;
 using BrightData.Types;
 
 namespace BrightData.Analysis.Readers
@@ -10,16 +10,18 @@ namespace BrightData.Analysis.Readers
     /// </summary>
     public class DictionaryValues
     {
-        readonly List<string> _table;
+        readonly Dictionary<int, string> _table;
 
         internal DictionaryValues(MetaData metaData)
         {
             var len = Consts.CategoryPrefix.Length;
-            _table = [..metaData.GetStringsWithPrefix(Consts.CategoryPrefix)
-                .Select(key => (Key: Int32.Parse(key[len..]), Value: metaData.Get(key, "")))
-                .OrderBy(d => d.Key)
-                .Select(d => d.Value)
-            ];
+            _table = [];
+            foreach (var key in metaData.GetStringsWithPrefix(Consts.CategoryPrefix)) {
+                // map each category index to its value directly, so that sparse or
+                // non-contiguous indices still resolve correctly
+                var index = Int32.Parse(key[len..], CultureInfo.InvariantCulture);
+                _table[index] = metaData.Get(key, "");
+            }
         }
 
         /// <summary>
@@ -27,6 +29,10 @@ namespace BrightData.Analysis.Readers
         /// </summary>
         /// <param name="categoryIndex"></param>
         /// <returns></returns>
-        public string GetValue(int categoryIndex) => _table[categoryIndex];
+        /// <exception cref="ArgumentOutOfRangeException">No category exists for the given index</exception>
+        public string GetValue(int categoryIndex) =>
+            _table.TryGetValue(categoryIndex, out var value)
+                ? value
+                : throw new ArgumentOutOfRangeException(nameof(categoryIndex), $"No category found for index {categoryIndex}");
     }
 }

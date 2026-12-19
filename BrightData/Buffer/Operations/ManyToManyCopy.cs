@@ -11,7 +11,7 @@ namespace BrightData.Buffer.Operations
     /// </summary>
     internal class ManyToManyCopy : IOperation
     {
-        readonly uint                           _size, _blockSize;
+        readonly uint                           _size, _blockSize, _rowCount;
         readonly IReadOnlyList<IReadOnlyBuffer> _from;
         readonly IReadOnlyList<IAppendToBuffer> _to;
 
@@ -22,6 +22,7 @@ namespace BrightData.Buffer.Operations
             if (_from.Any(x => x.Size != size))
                 throw new ArgumentException("Expected all input buffers to have the same size", nameof(from));
             _size = (uint)_from.Count;
+            _rowCount = (uint)size;
             _blockSize = (uint)_from.Average(x=> x.BlockSizes.Average(y => y));
             _to = to;
         }
@@ -55,7 +56,7 @@ namespace BrightData.Buffer.Operations
                     }
 
                     if (++index % _blockSize == 0)
-                        notify?.OnOperationProgress(id, (float)index / _size);
+                        notify?.OnOperationProgress(id, (float)index / _rowCount);
                 }
             }
 

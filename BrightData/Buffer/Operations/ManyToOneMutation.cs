@@ -32,15 +32,16 @@ namespace BrightData.Buffer.Operations
             notify?.OnStartOperation(id, msg);
             // ReSharper disable once NotDisposedResourceIsReturned
             var enumerators = _from.Select(x => x.GetAsyncEnumerator(ct)).ToArray();
-            var currentTasks = new ValueTask<bool>[_size];
-            var curr = new FT[_size];
+            // Each enumerator corresponds to an input buffer (column); _size is the row count
+            var columnCount = _from.Length;
+            var currentTasks = new ValueTask<bool>[columnCount];
             uint index = 0;
             var isValid = true;
 
             while (!ct.IsCancellationRequested && isValid) {
-                for (var i = 0; i < _size; i++)
+                for (var i = 0; i < columnCount; i++)
                     currentTasks[i] = enumerators[i].MoveNextAsync();
-                for (var i = 0; i < _size; i++) {
+                for (var i = 0; i < columnCount; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
                         break;
@@ -48,7 +49,10 @@ namespace BrightData.Buffer.Operations
                 }
 
                 if (isValid) {
-                    for (var i = 0; i < _size; i++)
+                    // Allocate per row: mutators (e.g. ReadOnlyVector's ReadOnlyMemory constructor)
+                    // may retain the array without copying, so a shared buffer would alias across outputs
+                    var curr = new FT[columnCount];
+                    for (var i = 0; i < columnCount; i++)
                         curr[i] = enumerators[i].Current;
                     _to.Append(_mutator(curr));
                     if (++index % _blockSize == 0)

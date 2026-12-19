@@ -27,6 +27,12 @@ namespace BrightData.Analysis
         public double MinValue { get; private set; } = double.MaxValue;
         public double MaxValue { get; private set; } = double.MinValue;
 
+        /// <summary>
+        /// True if at least one finite value was observed. When false, the min and max
+        /// values remain at their inverted sentinels and carry no meaning
+        /// </summary>
+        public bool HasFiniteValues { get; private set; }
+
         public void Append(ReadOnlySpan<T> block)
         {
             foreach (var item in block)
@@ -38,6 +44,7 @@ namespace BrightData.Analysis
                     ++NanCount;
                 else
                 {
+                    HasFiniteValues = true;
                     if (val < MinValue)
                         MinValue = val;
                     if (val > MaxValue)

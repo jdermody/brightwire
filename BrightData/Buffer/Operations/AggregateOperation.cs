@@ -17,30 +17,43 @@ namespace BrightData.Buffer.Operations
         : INotifyOperationProgress
     {
         readonly Guid                    _id = Guid.NewGuid();
+        readonly object                  _lock = new();
         readonly Dictionary<Guid, float> _taskProgress = [];
         readonly HashSet<Guid>           _completed = [];
         int                              _progressNotifications = 0;
 
         public void OnStartOperation(Guid operationId, string? msg1 = null)
         {
-            _taskProgress.Add(operationId, 0f);
-            if(_taskProgress.Count == count)
+            bool fireStart;
+            lock (_lock) {
+                _taskProgress[operationId] = 0f;
+                fireStart = count > 0 && _taskProgress.Count == count;
+            }
+            if (fireStart)
                 notify.OnStartOperation(_id, msg);
         }
 
         public void OnOperationProgress(Guid operationId, float progressPercent)
         {
-            _taskProgress[operationId] = progressPercent;
-            if (++_progressNotifications % count == 0) {
-                var aggregateProgress = _taskProgress.Values.Average();
-                notify.OnOperationProgress(_id, aggregateProgress);
+            // Operations run concurrently, so all state mutations must be locked
+            float? aggregate = null;
+            lock (_lock) {
+                _taskProgress[operationId] = progressPercent;
+                if (count > 0 && ++_progressNotifications % count == 0)
+                    aggregate = _taskProgress.Values.Average();
             }
+            if (aggregate.HasValue)
+                notify.OnOperationProgress(_id, aggregate.Value);
         }
 
         public void OnCompleteOperation(Guid operationId, bool wasCancelled)
         {
-            _taskProgress[operationId] = 1f;
-            if(_completed.Add(operationId) && _completed.Count == count)
+            bool fireComplete;
+            lock (_lock) {
+                _taskProgress[operationId] = 1f;
+                fireComplete = _completed.Add(operationId) && _completed.Count == count;
+            }
+            if (fireComplete)
                 notify.OnCompleteOperation(_id, ct.IsCancellationRequested);
         }
 

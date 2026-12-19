@@ -75,6 +75,12 @@
             Normalization parameters
             </summary>
         </member>
+        <member name="P:BrightData.Analysis.NormalisationModel.DivideByZero">
+            <summary>
+            True if the divide parameter is too close to zero to divide safely. Computed
+            rather than stored so that it is consistent no matter which constructor ran
+            </summary>
+        </member>
         <member name="M:BrightData.Analysis.NormalisationModel.#ctor(BrightData.NormalizationType,BrightData.Types.MetaData)">
             <summary>
             Creates a new set of parameters based on supplied the numeric analysis
@@ -127,6 +133,17 @@
             Numeric analysis
             </summary>
         </member>
+        <member name="P:BrightData.Analysis.NumericAnalyser`1.NanCount">
+            <summary>
+            Number of NaN values observed, which are excluded from the analysis
+            </summary>
+        </member>
+        <member name="P:BrightData.Analysis.NumericAnalyser`1.InfinityCount">
+            <summary>
+            Number of positive or negative infinite values observed, which are excluded
+            from the analysis
+            </summary>
+        </member>
         <member name="T:BrightData.Analysis.Readers.DateAnalysis">
             <summary>
             Date analysis results
@@ -153,6 +170,7 @@
             </summary>
             <param name="categoryIndex"></param>
             <returns></returns>
+            <exception cref="T:System.ArgumentOutOfRangeException">No category exists for the given index</exception>
         </member>
         <member name="T:BrightData.Analysis.Readers.DimensionAnalysis">
             <summary>
@@ -337,6 +355,12 @@
             Casts to double to perform numerical analysis
             </summary>
             <typeparam name="T"></typeparam>
+        </member>
+        <member name="P:BrightData.Analysis.SimpleNumericAnalysis`1.HasFiniteValues">
+            <summary>
+            True if at least one finite value was observed. When false, the min and max
+            values remain at their inverted sentinels and carry no meaning
+            </summary>
         </member>
         <member name="T:BrightData.Analysis.StaticAnalysers">
             <summary>
@@ -530,7 +554,10 @@
         </member>
         <member name="T:BrightData.Buffer.BlockBufferWriter`1">
             <summary>
-            Adapts appendable buffers to buffer writers 
+            Adapts appendable buffers to buffer writers.
+            Spans are handed out from the start of the staging buffer: because the target buffer copies
+            every appended item, the staging area is recycled after each fully-consumed span, keeping
+            memory bounded by the largest size hint requested rather than the total volume written.
             </summary>
             <typeparam name="T"></typeparam>
             <param name="buffer"></param>
@@ -538,7 +565,10 @@
         </member>
         <member name="M:BrightData.Buffer.BlockBufferWriter`1.#ctor(BrightData.IAppendBlocks{`0},System.Int32)">
             <summary>
-            Adapts appendable buffers to buffer writers 
+            Adapts appendable buffers to buffer writers.
+            Spans are handed out from the start of the staging buffer: because the target buffer copies
+            every appended item, the staging area is recycled after each fully-consumed span, keeping
+            memory bounded by the largest size hint requested rather than the total volume written.
             </summary>
             <typeparam name="T"></typeparam>
             <param name="buffer"></param>
@@ -790,7 +820,7 @@
         </member>
         <member name="M:BrightData.Buffer.OffsetAndSize.Intersects(System.UInt32)">
             <summary>
-            Checks if a position is within the range
+            Checks if a position is within the range (half-open: [StartOffset, EndOffset))
             </summary>
             <param name="position"></param>
             <returns></returns>
@@ -1441,7 +1471,7 @@
         </member>
         <member name="F:BrightData.Consts.MaxMetaDataWriteCount">
             <summary>
-            Default max write count
+            Default max write count (alias of <see cref="F:BrightData.Consts.MaxWriteCount"/>)
             </summary>
         </member>
         <member name="F:BrightData.Consts.MaxStackAllocSizeInBytes">
@@ -1449,115 +1479,312 @@
             Maximum size in bytes to allocate data on the stack (via stackalloc)
             </summary>
         </member>
+        <member name="T:BrightData.Converter.ConversionException">
+            <summary>
+            Thrown when a value cannot be converted to the target type — for example when
+            a string is not in a valid format, a numeric value is out of range for the
+            target type, or no conversion path exists between the source and target types.
+            Factory level problems (unsupported type pairs) throw
+            <see cref="T:System.NotImplementedException"/> when the converter is created instead.
+            </summary>
+        </member>
+        <member name="M:BrightData.Converter.ConversionException.#ctor(System.String)">
+            <summary>
+            Creates a new ConversionException
+            </summary>
+            <param name="message">Description of the conversion failure</param>
+        </member>
+        <member name="M:BrightData.Converter.ConversionException.#ctor(System.String,System.Exception)">
+            <summary>
+            Creates a new ConversionException wrapping the underlying failure
+            </summary>
+            <param name="message">Description of the conversion failure</param>
+            <param name="innerException">The conversion failure being wrapped</param>
+        </member>
         <member name="T:BrightData.Converter.ConverterBase`1">
             <summary>
             Converter base class
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="throwOnFailure"></param>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            The Get* helpers reinterpret a value's memory as another type via
+            <see cref="M:System.Runtime.CompilerServices.Unsafe.As``2(``0@)"/>. They are only valid when the
+            compile-time type argument T has the same memory layout as the requested target
+            type: callers must dispatch on <see cref="M:System.Type.GetTypeCode(System.Type)"/> first and
+            select the helper matching T's type code, as the ConvertToX constructors do.
+            Enumerations are safe because an enum always shares the memory layout of its
+            underlying type, and Type.GetTypeCode maps enums to their underlying type's code.
+            </remarks>
         </member>
-        <member name="M:BrightData.Converter.ConverterBase`1.#ctor(System.Boolean)">
+        <member name="F:BrightData.Converter.ConverterBase`1.FallbackConverter">
             <summary>
-            Converter base class
+            Fallback converter shared by all converters with source type T, resolved once
+            per closed generic type. Used when no direct TypeCode-based conversion applies.
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="throwOnFailure"></param>
         </member>
         <member name="T:BrightData.Converter.ConvertToBoolean`1">
             <summary>
-            Convert to boolean
+            Converts to boolean: zero becomes false, any other value — including negative
+            values and NaN — becomes true
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="throwOnFailure"></param>
+            <typeparam name="T">
+            Source type. Unlike the other converters in this folder — which accept any
+            notnull source type and dispatch on Type.GetTypeCode — this converter is
+            numeric-only by design: comparing against zero requires INumber&lt;T&gt;. The
+            factory only routes numeric source types to it.
+            </typeparam>
         </member>
-        <member name="M:BrightData.Converter.ConvertToBoolean`1.#ctor(System.Boolean)">
+        <member name="T:BrightData.Converter.ConvertToByte`1">
             <summary>
-            Convert to boolean
+            Converts to byte
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="throwOnFailure"></param>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the byte range — including negative values — throw a
+            <see cref="T:BrightData.Converter.ConversionException"/>. String sources are parsed using
+            <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToDecimal`1">
             <summary>
             Converts to decimal
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Values outside the decimal range throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>;
+            malformed strings throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToDouble`1">
             <summary>
             Converts to double
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>;
+            malformed strings throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToFloat`1">
             <summary>
             Converts to float
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Double and decimal sources may lose precision when converted to float.
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>;
+            malformed strings throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToInt`1">
             <summary>
             Converts to int
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the int range throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToLong`1">
             <summary>
             Converts to long
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the long range throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToShort`1">
             <summary>
             Converts to short
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the short range throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            String sources are parsed using <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
         </member>
         <member name="T:BrightData.Converter.ConvertToSignedByte`1">
             <summary>
-            Converts to signed bytes
+            Converts to signed byte
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the sbyte range — including byte values above 127 — throw a
+            <see cref="T:BrightData.Converter.ConversionException"/>. String sources are parsed using
+            <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
+        </member>
+        <member name="T:BrightData.Converter.ConvertToString`1">
+            <summary>
+            Converts to string, matching the behaviour of the buffer level ToStringConverter
+            </summary>
+            <typeparam name="T">Source type</typeparam>
+        </member>
+        <member name="T:BrightData.Converter.ConvertToUInt`1">
+            <summary>
+            Converts to unsigned int
+            </summary>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the uint range — including negative values — throw a
+            <see cref="T:BrightData.Converter.ConversionException"/>. String sources are parsed using
+            <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
+        </member>
+        <member name="T:BrightData.Converter.ConvertToULong`1">
+            <summary>
+            Converts to unsigned long
+            </summary>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the ulong range — including negative values — throw a
+            <see cref="T:BrightData.Converter.ConversionException"/>. String sources are parsed using
+            <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
+        </member>
+        <member name="T:BrightData.Converter.ConvertToUShort`1">
+            <summary>
+            Converts to unsigned short
+            </summary>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Floating-point and decimal sources are rounded using System.Convert rounding:
+            midpoints round to the nearest even value (2.5 becomes 2, 3.5 becomes 4).
+            Values outside the ushort range — including negative values — throw a
+            <see cref="T:BrightData.Converter.ConversionException"/>. String sources are parsed using
+            <see cref="P:System.Globalization.CultureInfo.InvariantCulture"/>.
+            </remarks>
+        </member>
+        <member name="T:BrightData.Converter.CustomConversionFunction`2">
+            <summary>
+            Adapts a user supplied conversion function to the converter interfaces.
+            Exceptions thrown by the function propagate unchanged.
+            </summary>
+            <typeparam name="FT">Source type</typeparam>
+            <typeparam name="TT">Target type</typeparam>
+            <param name="converter">The conversion function to adapt</param>
+        </member>
+        <member name="M:BrightData.Converter.CustomConversionFunction`2.#ctor(System.Func{`0,`1})">
+            <summary>
+            Adapts a user supplied conversion function to the converter interfaces.
+            Exceptions thrown by the function propagate unchanged.
+            </summary>
+            <typeparam name="FT">Source type</typeparam>
+            <typeparam name="TT">Target type</typeparam>
+            <param name="converter">The conversion function to adapt</param>
         </member>
         <member name="T:BrightData.Converter.GenericConverter`1">
             <summary>
-            Converts via a type converter
+            Fallback conversion for source types without a direct TypeCode-based conversion
+            path (for example bool and char sources converting to numeric targets).
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="fallback"></param>
+            <typeparam name="T">Source type</typeparam>
+            <remarks>
+            Conversion is attempted with <see cref="M:System.Convert.ChangeType(System.Object,System.Type,System.IFormatProvider)"/>
+            using the invariant culture — which covers IConvertible sources such as bool
+            (non-zero becomes 1), char (becomes the code point for integral targets) and
+            enums — and then with any <see cref="T:System.ComponentModel.TypeConverter"/> registered on the source
+            type. Conversions the base class library does not support (for example char to
+            floating-point or decimal targets) throw a <see cref="T:BrightData.Converter.ConversionException"/>.
+            </remarks>
         </member>
-        <member name="M:BrightData.Converter.GenericConverter`1.#ctor(System.Nullable{`0})">
+        <member name="F:BrightData.Converter.GenericConverter`1._sourceConverter">
             <summary>
-            Converts via a type converter
+            TypeConverter registered for the source type, resolved once per converter instance
             </summary>
-            <typeparam name="T"></typeparam>
-            <param name="fallback"></param>
+        </member>
+        <member name="M:BrightData.Converter.GenericConverter`1.Convert``1(`0,System.String)">
+            <summary>
+            Converts a value to the target type
+            </summary>
+            <typeparam name="TTarget">Target type</typeparam>
+            <param name="data">Value to convert</param>
+            <param name="targetName">Friendly name of the target type, used in exception messages</param>
+            <returns>The converted value</returns>
+            <exception cref="T:BrightData.Converter.ConversionException">The value could not be converted to the target type</exception>
         </member>
         <member name="T:BrightData.Converter.NopConverter`1">
             <summary>
             Converter that does not actually convert
             </summary>
-            <typeparam name="T"></typeparam>
+            <typeparam name="T">Type converted to and from</typeparam>
         </member>
         <member name="T:BrightData.Converter.StaticConverters">
             <summary>
             Static methods to create converters
             </summary>
+            <remarks>
+            Supported target types: bool, sbyte, byte, short, ushort, int, uint, long,
+            ulong, float, double, decimal and string. Enum source types are supported by
+            the generic <see cref="M:BrightData.Converter.StaticConverters.GetConverter``2"/> overload, which rebuilds the
+            converter against the enum type (enums share their underlying type's memory
+            layout); enum target types are not supported — convert to the underlying type
+            instead. Char and DateTime targets are intentionally excluded: string
+            conversion is handled at the buffer level by ToStringBuffer, and scalar
+            char/DateTime conversions have ambiguous semantics. Value conversion failures
+            throw <see cref="T:BrightData.Converter.ConversionException"/>; unsupported type pairs throw
+            <see cref="T:System.NotImplementedException"/> when the converter is created.
+            </remarks>
         </member>
         <member name="M:BrightData.Converter.StaticConverters.GetConverter(System.Type,System.Type)">
             <summary>
-            Creates a numeric converter from TF to TT
+            Creates a converter from typeFrom to typeTo
             </summary>
-            <returns></returns>
+            <param name="typeFrom">Source type</param>
+            <param name="typeTo">Target type</param>
+            <returns>A converter from typeFrom to typeTo</returns>
+            <exception cref="T:System.NotImplementedException">The type pair is not supported</exception>
         </member>
         <member name="M:BrightData.Converter.StaticConverters.GetConverter``2">
             <summary>
-            Creates a converter from TF to TT
+            Creates a typed converter from TF to TT
             </summary>
-            <typeparam name="TF"></typeparam>
-            <typeparam name="TT"></typeparam>
-            <returns></returns>
-            <exception cref="T:System.NotImplementedException"></exception>
+            <typeparam name="TF">Source type</typeparam>
+            <typeparam name="TT">Target type</typeparam>
+            <returns>A converter from TF to TT</returns>
+            <exception cref="T:System.NotImplementedException">The type pair is not supported</exception>
+            <remarks>
+            Type.GetTypeCode maps enums to their underlying type's code, so for enum TF
+            or TT the type-based factory returns a converter for the underlying type,
+            which cannot satisfy ICanConvert&lt;TF, TT&gt;. This overload rebuilds the
+            converter against TF, or for enum target types converts through the
+            underlying type and reinterprets the result as the enum.
+            </remarks>
+        </member>
+        <member name="M:BrightData.Converter.StaticConverters.CreateEnumTargetConverter``2">
+            <summary>
+            Creates a converter to an enum target type by converting through the
+            enum's underlying type and reinterpreting the result as the enum
+            </summary>
+        </member>
+        <member name="M:BrightData.Converter.StaticConverters.CreateEnumSourceConverter``2">
+            <summary>
+            Creates a converter from an enum source type. The ConvertToX converters
+            dispatch on Type.GetTypeCode — which maps enums to their underlying type's
+            code — and read values via Unsafe.As, which is layout safe for enums, so
+            the same converters work when built against the enum type itself.
+            ConvertToBoolean requires INumber&lt;T&gt; (enums do not implement it), so
+            enum to bool uses Convert.ToBoolean semantics instead. The casts through
+            object are validated at runtime by the type code switch.
+            </summary>
         </member>
         <member name="T:BrightData.DataTable.ColumnOrientedDataTable">
             <summary>
@@ -8322,6 +8549,10 @@
             <summary>
             Base data analyzer type
             </summary>
+            <remarks>
+            Implementations are not thread safe - analysis must be driven from a single thread,
+            or synchronised externally
+            </remarks>
         </member>
         <member name="M:BrightData.IDataAnalyser.AddObject(System.Object)">
             <summary>
@@ -8404,6 +8635,7 @@
             </summary>
             <param name="data">Object to convert</param>
             <returns></returns>
+            <exception cref="T:BrightData.Converter.ConversionException">The value could not be converted to the target type</exception>
         </member>
         <member name="T:BrightData.INormalize">
             <summary>
@@ -22356,10 +22588,22 @@
         </member>
         <member name="M:BrightData.Types.MetaData.GetNullable``1(System.String)">
             <summary>
-            Returns a typed nullable value
+            Returns a typed nullable value. Note that for value types, <c>T?</c> on an
+            unconstrained type parameter is simply <c>T</c>, so a missing value returns
+            <c>default(T)</c> rather than null - use <see cref="M:BrightData.Types.MetaData.GetNullableValue``1(System.String)"/>
+            to get a true <see cref="T:System.Nullable`1"/> result
             </summary>
             <param name="name">Name of the value</param>
             <typeparam name="T"></typeparam>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.Types.MetaData.GetNullableValue``1(System.String)">
+            <summary>
+            Returns a typed nullable value, or null if the value has not been set. The struct
+            constraint ensures that value types receive a true <see cref="T:System.Nullable`1"/>
+            </summary>
+            <param name="name">Name of the value</param>
+            <typeparam name="T">Type of the value</typeparam>
             <returns></returns>
         </member>
         <member name="M:BrightData.Types.MetaData.Get``1(System.String,``0)">
