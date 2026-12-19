@@ -15,8 +15,15 @@ namespace BrightData.Distribution
             // time rather than as an ArgumentOutOfRangeException deep inside Sample()
             if (inclusiveLowerBound >= exclusiveUpperBound)
                 throw new ArgumentException("Lower bound was greater than or equal to upper bound");
+
+            // compute the span in long: subtracting two ints can overflow (e.g. int.MinValue to int.MaxValue),
+            // and the underlying Random.Next only supports a span up to int.MaxValue, so reject anything wider
+            long size = (long)exclusiveUpperBound - inclusiveLowerBound;
+            if (size > int.MaxValue)
+                throw new ArgumentException("Range is too wide to sample; it must span at most int.MaxValue values");
+
             From = inclusiveLowerBound;
-            Size = exclusiveUpperBound - inclusiveLowerBound;
+            Size = (int)size;
             _context = context;
         }
 

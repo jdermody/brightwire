@@ -58,7 +58,7 @@ namespace BrightData
         /// Create a categorical distribution
         /// </summary>
         /// <param name="context"></param>
-        /// <param name="categoricalValues"></param>
+        /// <param name="categoricalValues">Non-negative weights; at least one value is required and the total must be positive</param>
         /// <returns></returns>
         public static INonNegativeDiscreteDistribution CreateCategoricalDistribution(this BrightDataContext context, IEnumerable<float> categoricalValues) => new CategoricalDistribution(context, categoricalValues);
 
@@ -93,7 +93,7 @@ namespace BrightData
         /// Create an exponential distribution
         /// </summary>
         /// <param name="context"></param>
-        /// <param name="lambda"></param>
+        /// <param name="lambda">Rate parameter (mean of the distribution is 1 / lambda); must be positive</param>
         /// <returns></returns>
         public static IContinuousDistribution<T> CreateExponentialDistribution<T>(this BrightDataContext context, T? lambda = null) where T: unmanaged, INumber<T>, IBinaryFloatingPointIeee754<T> => new ExponentialDistribution<T>(context, lambda);
     }

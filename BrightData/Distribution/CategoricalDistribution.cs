@@ -1,5 +1,5 @@
-﻿using System.Collections.Generic;
-using System.Linq;
+﻿using System;
+using System.Collections.Generic;
 
 namespace BrightData.Distribution
 {
@@ -14,8 +14,31 @@ namespace BrightData.Distribution
         {
             _context = context;
 
+            if (categoricalValues is null)
+                throw new ArgumentNullException(nameof(categoricalValues));
+
+            // materialise once so the values can be validated before the cumulative table is built
+            float[] values = categoricalValues as float[] ?? [.. categoricalValues];
+            if (values.Length == 0)
+                throw new ArgumentException("At least one categorical value is required", nameof(categoricalValues));
+
             float cumulativeTotal = 0;
-            CumulativeValues = [.. categoricalValues.Select(v => cumulativeTotal += v)];
+            CumulativeValues = new float[values.Length];
+            for (var i = 0; i < values.Length; i++) {
+                var value = values[i];
+                // weights must be finite and non-negative: a negative or NaN weight would make the
+                // cumulative table meaningless, and an infinite weight would poison the sample arithmetic
+                if (float.IsNaN(value) || value < 0 || float.IsInfinity(value))
+                    throw new ArgumentOutOfRangeException(nameof(categoricalValues), "Categorical values must be finite and non-negative");
+                cumulativeTotal += value;
+                CumulativeValues[i] = cumulativeTotal;
+            }
+
+            // a zero (or overflowing) total carries no probability mass - reject it here rather than
+            // letting Sample() silently degenerate to a single category
+            if (cumulativeTotal <= 0 || float.IsInfinity(cumulativeTotal))
+                throw new ArgumentException("Categorical values must sum to a positive, finite total", nameof(categoricalValues));
+
             CumulativeTotal = cumulativeTotal;
         }
 

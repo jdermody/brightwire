@@ -1,4 +1,5 @@
-﻿using System.Numerics;
+﻿using System;
+using System.Numerics;
 using BrightData.Helper;
 
 namespace BrightData.Distribution
@@ -8,12 +9,21 @@ namespace BrightData.Distribution
     /// </summary>
     /// <param name="context"></param>
     /// <param name="mean"></param>
-    /// <param name="stdDev"></param>
+    /// <param name="stdDev">Standard deviation; must be non-negative (defaults to 1 if null)</param>
     internal class NormalDistribution<T>(BrightDataContext context, T? mean = null, T? stdDev = null) : IContinuousDistribution<T>
         where T: unmanaged, INumber<T>, IBinaryFloatingPointIeee754<T>
     {
         public T Mean { get; } = mean ?? T.Zero;
-        public T StdDev { get; } = stdDev ?? T.One;
+        public T StdDev { get; } = ValidateStdDev(stdDev ?? T.One);
+
+        static T ValidateStdDev(T stdDev)
+        {
+            // a negative standard deviation is meaningless, and a NaN would silently poison every sample,
+            // so reject both here rather than producing garbage at sample time
+            if (T.IsNaN(stdDev) || stdDev < T.Zero)
+                throw new ArgumentOutOfRangeException(nameof(stdDev), "Standard deviation must be non-negative");
+            return stdDev;
+        }
 
         public T Sample()
         {

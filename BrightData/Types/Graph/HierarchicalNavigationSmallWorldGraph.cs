@@ -30,7 +30,10 @@ namespace BrightData.Types.Graph
             public uint Index => Value.Index;
         }
 
-        readonly IContinuousDistribution<W> _distribution = context.CreateExponentialDistribution<W>(ml);
+        // ExponentialDistribution is parameterised by the rate lambda (mean = 1/lambda, sample = -ln(U)/lambda),
+        // but HNSW's mL is a level *multiplier* (level = floor(-ln(U) * mL)), so pass the reciprocal to preserve
+        // the original -ln(U) * mL behaviour.
+        readonly IContinuousDistribution<W> _distribution = context.CreateExponentialDistribution<W>(W.One / ml);
         readonly IWeightedGraph<NodeIndex, W>[] _layers = [.. Enumerable.Range(0, maxLayers)
             .Select(i => (IWeightedGraph<NodeIndex, W>)(i == 0 
                 ? new FixedSizeWeightedGraph<NodeIndex, W, BLAT>() 

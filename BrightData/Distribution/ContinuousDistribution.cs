@@ -29,7 +29,12 @@ namespace BrightData.Distribution
             // silently treat a missing bound as "not greater" and defer the error (or produce a
             // negative size) to sample time
             From = inclusiveLowerBound ?? T.Zero;
-            Size = (exclusiveUpperBound ?? T.One) - From;
+            var upperBound = exclusiveUpperBound ?? T.One;
+            // a NaN bound would slip past the "<" comparison below (NaN compares false against everything),
+            // poisoning every sample with NaN, so reject NaN bounds explicitly
+            if (T.IsNaN(From) || T.IsNaN(upperBound))
+                throw new ArgumentException("Bounds must not be NaN");
+            Size = upperBound - From;
             if (Size < T.Zero)
                 throw new ArgumentException("Lower bound was higher than upper bound");
         }
