@@ -219,7 +219,8 @@ namespace BrightData
             where T1: notnull
         {
             const int size = 1;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            await using var e1 = column1.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -229,6 +230,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -242,7 +246,10 @@ namespace BrightData
         class RowReader<T1> : IReadOnlyBuffer<TableRow<T1>> where T1: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
 
             public RowReader(IDataTable dataTable, IReadOnlyBuffer<T1> input1)
@@ -250,7 +257,9 @@ namespace BrightData
                 _dataTable = dataTable;
                 BlockSizes = input1.BlockSizes;
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1>);
                 _input1 = input1;
@@ -275,11 +284,13 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 await Task.WhenAll(b1);
                 var block1 = b1.Result;
                 var ret = new TableRow<T1>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, ret);
                 return ret;
             }
 
@@ -302,6 +313,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -316,12 +330,14 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 await Task.WhenAll(b1);
                 var a1 = (T1[])b1.Result;
                 var len = a1.Length;
                 var ret = new TableRow<T1>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1>(_dataTable, i + offset, a1[i]);
                 return ret;
@@ -389,8 +405,12 @@ namespace BrightData
 			where T2: notnull
         {
             const int size = 2;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -401,6 +421,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -415,7 +438,10 @@ namespace BrightData
 			where T2: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
 
@@ -425,8 +451,12 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2>);
                 _input1 = input1;
@@ -452,6 +482,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 await Task.WhenAll(b1, b2);
@@ -460,7 +492,7 @@ namespace BrightData
                 if (block1.Length != block2.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block2:{block2.Length})");
                 var ret = new TableRow<T1, T2>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, ret);
                 return ret;
             }
 
@@ -485,6 +517,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -499,6 +534,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 await Task.WhenAll(b1, b2);
@@ -508,7 +545,7 @@ namespace BrightData
                 if (len != a2.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {2} had length {a2.Length} but expected {len}");
                 var ret = new TableRow<T1, T2>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2>(_dataTable, i + offset, a1[i], a2[i]);
                 return ret;
@@ -589,9 +626,16 @@ namespace BrightData
 			where T3: notnull
         {
             const int size = 3;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -603,6 +647,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -618,7 +665,10 @@ namespace BrightData
 			where T3: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -629,10 +679,16 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3>);
                 _input1 = input1;
@@ -659,6 +715,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -671,7 +729,7 @@ namespace BrightData
                 if (block1.Length != block3.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block3:{block3.Length})");
                 var ret = new TableRow<T1, T2, T3>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, ret);
                 return ret;
             }
 
@@ -698,6 +756,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -712,6 +773,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -725,7 +788,7 @@ namespace BrightData
                 if (len != a3.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {3} had length {a3.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3>(_dataTable, i + offset, a1[i], a2[i], a3[i]);
                 return ret;
@@ -819,10 +882,20 @@ namespace BrightData
 			where T4: notnull
         {
             const int size = 4;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -835,6 +908,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -851,7 +927,10 @@ namespace BrightData
 			where T4: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -863,12 +942,20 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4>);
                 _input1 = input1;
@@ -896,6 +983,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -912,7 +1001,7 @@ namespace BrightData
                 if (block1.Length != block4.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block4:{block4.Length})");
                 var ret = new TableRow<T1, T2, T3, T4>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, ret);
                 return ret;
             }
 
@@ -941,6 +1030,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -955,6 +1047,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -972,7 +1066,7 @@ namespace BrightData
                 if (len != a4.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {4} had length {a4.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i]);
                 return ret;
@@ -1079,11 +1173,24 @@ namespace BrightData
 			where T5: notnull
         {
             const int size = 5;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -1097,6 +1204,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -1114,7 +1224,10 @@ namespace BrightData
 			where T5: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -1127,14 +1240,24 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5>);
                 _input1 = input1;
@@ -1163,6 +1286,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -1183,7 +1308,7 @@ namespace BrightData
                 if (block1.Length != block5.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block5:{block5.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, ret);
                 return ret;
             }
 
@@ -1214,6 +1339,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -1228,6 +1356,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -1249,7 +1379,7 @@ namespace BrightData
                 if (len != a5.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {5} had length {a5.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i]);
                 return ret;
@@ -1369,12 +1499,28 @@ namespace BrightData
 			where T6: notnull
         {
             const int size = 6;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
-            await using var e6 = dataTable.GetColumn<T6>(columnIndex6).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            var column6 = dataTable.GetColumn<T6>(columnIndex6);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            if (column1.Size != column6.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 6 has {column6.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
+            await using var e6 = column6.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -1389,6 +1535,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -1407,7 +1556,10 @@ namespace BrightData
 			where T6: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -1421,16 +1573,28 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input6.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input6.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5, T6>);
                 _input1 = input1;
@@ -1460,6 +1624,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5, T6>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -1484,7 +1650,7 @@ namespace BrightData
                 if (block1.Length != block6.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block6:{block6.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, ret);
                 return ret;
             }
 
@@ -1517,6 +1683,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -1531,6 +1700,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -1556,7 +1727,7 @@ namespace BrightData
                 if (len != a6.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {6} had length {a6.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5, T6>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i], a6[i]);
                 return ret;
@@ -1689,13 +1860,32 @@ namespace BrightData
 			where T7: notnull
         {
             const int size = 7;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
-            await using var e6 = dataTable.GetColumn<T6>(columnIndex6).GetAsyncEnumerator(ct);
-            await using var e7 = dataTable.GetColumn<T7>(columnIndex7).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            var column6 = dataTable.GetColumn<T6>(columnIndex6);
+            var column7 = dataTable.GetColumn<T7>(columnIndex7);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            if (column1.Size != column6.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 6 has {column6.Size} rows");
+            if (column1.Size != column7.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 7 has {column7.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
+            await using var e6 = column6.GetAsyncEnumerator(ct);
+            await using var e7 = column7.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -1711,6 +1901,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -1730,7 +1923,10 @@ namespace BrightData
 			where T7: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -1745,18 +1941,32 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input6.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input6.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input7.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input7.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5, T6, T7>);
                 _input1 = input1;
@@ -1787,6 +1997,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5, T6, T7>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -1815,7 +2027,7 @@ namespace BrightData
                 if (block1.Length != block7.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block7:{block7.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, ret);
                 return ret;
             }
 
@@ -1850,6 +2062,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -1864,6 +2079,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -1893,7 +2110,7 @@ namespace BrightData
                 if (len != a7.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {7} had length {a7.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5, T6, T7>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i], a6[i], a7[i]);
                 return ret;
@@ -2039,14 +2256,36 @@ namespace BrightData
 			where T8: notnull
         {
             const int size = 8;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
-            await using var e6 = dataTable.GetColumn<T6>(columnIndex6).GetAsyncEnumerator(ct);
-            await using var e7 = dataTable.GetColumn<T7>(columnIndex7).GetAsyncEnumerator(ct);
-            await using var e8 = dataTable.GetColumn<T8>(columnIndex8).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            var column6 = dataTable.GetColumn<T6>(columnIndex6);
+            var column7 = dataTable.GetColumn<T7>(columnIndex7);
+            var column8 = dataTable.GetColumn<T8>(columnIndex8);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            if (column1.Size != column6.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 6 has {column6.Size} rows");
+            if (column1.Size != column7.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 7 has {column7.Size} rows");
+            if (column1.Size != column8.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 8 has {column8.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
+            await using var e6 = column6.GetAsyncEnumerator(ct);
+            await using var e7 = column7.GetAsyncEnumerator(ct);
+            await using var e8 = column8.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -2063,6 +2302,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -2083,7 +2325,10 @@ namespace BrightData
 			where T8: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -2099,20 +2344,36 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input6.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input6.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input7.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input7.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input8.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input8.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5, T6, T7, T8>);
                 _input1 = input1;
@@ -2144,6 +2405,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5, T6, T7, T8>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -2176,7 +2439,7 @@ namespace BrightData
                 if (block1.Length != block8.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block8:{block8.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, ret);
                 return ret;
             }
 
@@ -2213,6 +2476,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -2227,6 +2493,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -2260,7 +2528,7 @@ namespace BrightData
                 if (len != a8.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {8} had length {a8.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i], a6[i], a7[i], a8[i]);
                 return ret;
@@ -2419,15 +2687,40 @@ namespace BrightData
 			where T9: notnull
         {
             const int size = 9;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
-            await using var e6 = dataTable.GetColumn<T6>(columnIndex6).GetAsyncEnumerator(ct);
-            await using var e7 = dataTable.GetColumn<T7>(columnIndex7).GetAsyncEnumerator(ct);
-            await using var e8 = dataTable.GetColumn<T8>(columnIndex8).GetAsyncEnumerator(ct);
-            await using var e9 = dataTable.GetColumn<T9>(columnIndex9).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            var column6 = dataTable.GetColumn<T6>(columnIndex6);
+            var column7 = dataTable.GetColumn<T7>(columnIndex7);
+            var column8 = dataTable.GetColumn<T8>(columnIndex8);
+            var column9 = dataTable.GetColumn<T9>(columnIndex9);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            if (column1.Size != column6.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 6 has {column6.Size} rows");
+            if (column1.Size != column7.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 7 has {column7.Size} rows");
+            if (column1.Size != column8.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 8 has {column8.Size} rows");
+            if (column1.Size != column9.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 9 has {column9.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
+            await using var e6 = column6.GetAsyncEnumerator(ct);
+            await using var e7 = column7.GetAsyncEnumerator(ct);
+            await using var e8 = column8.GetAsyncEnumerator(ct);
+            await using var e9 = column9.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -2445,6 +2738,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -2466,7 +2762,10 @@ namespace BrightData
 			where T9: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -2483,22 +2782,40 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input6.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input6.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input7.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input7.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input8.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input8.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input9.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input9.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9>);
                 _input1 = input1;
@@ -2531,6 +2848,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -2567,7 +2886,7 @@ namespace BrightData
                 if (block1.Length != block9.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block9:{block9.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, block9.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, block9.Span, ret);
                 return ret;
             }
 
@@ -2606,6 +2925,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -2620,6 +2942,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -2657,7 +2981,7 @@ namespace BrightData
                 if (len != a9.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {9} had length {a9.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i], a6[i], a7[i], a8[i], a9[i]);
                 return ret;
@@ -2829,16 +3153,44 @@ namespace BrightData
 			where T10: notnull
         {
             const int size = 10;
-            await using var e1 = dataTable.GetColumn<T1>(columnIndex1).GetAsyncEnumerator(ct);
-            await using var e2 = dataTable.GetColumn<T2>(columnIndex2).GetAsyncEnumerator(ct);
-            await using var e3 = dataTable.GetColumn<T3>(columnIndex3).GetAsyncEnumerator(ct);
-            await using var e4 = dataTable.GetColumn<T4>(columnIndex4).GetAsyncEnumerator(ct);
-            await using var e5 = dataTable.GetColumn<T5>(columnIndex5).GetAsyncEnumerator(ct);
-            await using var e6 = dataTable.GetColumn<T6>(columnIndex6).GetAsyncEnumerator(ct);
-            await using var e7 = dataTable.GetColumn<T7>(columnIndex7).GetAsyncEnumerator(ct);
-            await using var e8 = dataTable.GetColumn<T8>(columnIndex8).GetAsyncEnumerator(ct);
-            await using var e9 = dataTable.GetColumn<T9>(columnIndex9).GetAsyncEnumerator(ct);
-            await using var e10 = dataTable.GetColumn<T10>(columnIndex10).GetAsyncEnumerator(ct);
+            var column1 = dataTable.GetColumn<T1>(columnIndex1);
+            var column2 = dataTable.GetColumn<T2>(columnIndex2);
+            var column3 = dataTable.GetColumn<T3>(columnIndex3);
+            var column4 = dataTable.GetColumn<T4>(columnIndex4);
+            var column5 = dataTable.GetColumn<T5>(columnIndex5);
+            var column6 = dataTable.GetColumn<T6>(columnIndex6);
+            var column7 = dataTable.GetColumn<T7>(columnIndex7);
+            var column8 = dataTable.GetColumn<T8>(columnIndex8);
+            var column9 = dataTable.GetColumn<T9>(columnIndex9);
+            var column10 = dataTable.GetColumn<T10>(columnIndex10);
+            if (column1.Size != column2.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 2 has {column2.Size} rows");
+            if (column1.Size != column3.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 3 has {column3.Size} rows");
+            if (column1.Size != column4.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 4 has {column4.Size} rows");
+            if (column1.Size != column5.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 5 has {column5.Size} rows");
+            if (column1.Size != column6.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 6 has {column6.Size} rows");
+            if (column1.Size != column7.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 7 has {column7.Size} rows");
+            if (column1.Size != column8.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 8 has {column8.Size} rows");
+            if (column1.Size != column9.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 9 has {column9.Size} rows");
+            if (column1.Size != column10.Size)
+                throw new ArgumentException($"Expected all columns to have the same number of rows - column 1 has {column1.Size} rows but column 10 has {column10.Size} rows");
+            await using var e1 = column1.GetAsyncEnumerator(ct);
+            await using var e2 = column2.GetAsyncEnumerator(ct);
+            await using var e3 = column3.GetAsyncEnumerator(ct);
+            await using var e4 = column4.GetAsyncEnumerator(ct);
+            await using var e5 = column5.GetAsyncEnumerator(ct);
+            await using var e6 = column6.GetAsyncEnumerator(ct);
+            await using var e7 = column7.GetAsyncEnumerator(ct);
+            await using var e8 = column8.GetAsyncEnumerator(ct);
+            await using var e9 = column9.GetAsyncEnumerator(ct);
+            await using var e10 = column10.GetAsyncEnumerator(ct);
             var currentTasks = new ValueTask<bool>[size];
             var isValid = true;
             uint rowIndex = 0;
@@ -2857,6 +3209,9 @@ namespace BrightData
                 for (var i = 0; i < size; i++) {
                     if (!await currentTasks[i]) {
                         isValid = false;
+                        // observe any remaining in-flight moves before the enumerators are disposed
+                        for (var j = i + 1; j < size; j++)
+                            await currentTasks[j];
                         break;
                     }
                 }
@@ -2879,7 +3234,10 @@ namespace BrightData
 			where T10: notnull
         {
             readonly IDataTable _dataTable;
-            readonly uint _blockSize, _blockCount;
+            readonly uint _blockCount;
+            // _blockStarts[k] is the row index at which block k begins (prefix sums of BlockSizes),
+            // computed dynamically so non-uniform block sizes are handled correctly
+            readonly uint[] _blockStarts;
             readonly IReadOnlyBuffer<T1> _input1;
             readonly IReadOnlyBuffer<T2> _input2;
             readonly IReadOnlyBuffer<T3> _input3;
@@ -2897,24 +3255,44 @@ namespace BrightData
                 BlockSizes = input1.BlockSizes;
                 if (!BlockSizes.SequenceEqual(input2.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input2.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input3.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input3.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input4.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input4.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input5.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input5.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input6.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input6.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input7.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input7.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input8.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input8.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input9.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input9.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 if (!BlockSizes.SequenceEqual(input10.BlockSizes))
                     throw new ArgumentException("Expected all buffers to have same block sizes");
+                if (input1.Size != input10.Size)
+                    throw new ArgumentException("Expected all buffers to have the same size");
                 _blockCount = (uint)BlockSizes.Length;
-                _blockSize = BlockSizes[0];
+                _blockStarts = new uint[_blockCount + 1];
+                for (uint i = 0; i < _blockCount; i++)
+                    _blockStarts[i + 1] = _blockStarts[i] + BlockSizes[i];
                 Size = input1.Size;
                 DataType = typeof(TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>);
                 _input1 = input1;
@@ -2948,6 +3326,8 @@ namespace BrightData
 
             public async Task<ReadOnlyMemory<TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>>> GetTypedBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetTypedBlock(blockIndex);
                 var b2 = _input2.GetTypedBlock(blockIndex);
                 var b3 = _input3.GetTypedBlock(blockIndex);
@@ -2988,7 +3368,7 @@ namespace BrightData
                 if (block1.Length != block10.Length)
                     throw new InvalidOperationException($"Expected all blocks to have same size (block1:{block1.Length} vs block10:{block10.Length})");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>[block1.Length];
-                Copy(blockIndex * _blockSize, block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, block9.Span, block10.Span, ret);
+                Copy(_blockStarts[blockIndex], block1.Span, block2.Span, block3.Span, block4.Span, block5.Span, block6.Span, block7.Span, block8.Span, block9.Span, block10.Span, ret);
                 return ret;
             }
 
@@ -3029,6 +3409,9 @@ namespace BrightData
                     for (var i = 0; i < size; i++) {
                         if (!await currentTasks[i]) {
                             isValid = false;
+                            // observe any remaining in-flight moves before the enumerators are disposed
+                            for (var j = i + 1; j < size; j++)
+                                await currentTasks[j];
                             break;
                         }
                     }
@@ -3043,6 +3426,8 @@ namespace BrightData
 
             public async Task<Array> GetBlock(uint blockIndex)
             {
+                if (blockIndex >= _blockCount)
+                    throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds the block count {_blockCount}");
                 var b1 = _input1.GetBlock(blockIndex);
                 var b2 = _input2.GetBlock(blockIndex);
                 var b3 = _input3.GetBlock(blockIndex);
@@ -3084,7 +3469,7 @@ namespace BrightData
                 if (len != a10.Length)
                     throw new InvalidOperationException($"Expected blocks to have same size - block {10} had length {a10.Length} but expected {len}");
                 var ret = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>[len];
-                var offset = blockIndex * _blockSize;
+                var offset = _blockStarts[blockIndex];
                 for (uint i = 0; i < len; i++)
                     ret[i] = new TableRow<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10>(_dataTable, i + offset, a1[i], a2[i], a3[i], a4[i], a5[i], a6[i], a7[i], a8[i], a9[i], a10[i]);
                 return ret;

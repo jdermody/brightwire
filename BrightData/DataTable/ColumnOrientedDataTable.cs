@@ -1,8 +1,9 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using BrightData.Buffer.Composite;
 using BrightData.Buffer.ReadOnly;
@@ -23,7 +24,8 @@ namespace BrightData.DataTable
     /// </summary>
     internal class ColumnOrientedDataTable : IDataTable, ITensorDataProvider
     {
-        const int ReaderBlockSize = 128;
+        // Block size (in items) used when reading column data - matches the codebase-wide default
+        const int ReaderBlockSize = Consts.DefaultInitialBlockSize;
         internal readonly struct Column
         {
             public BrightDataType DataType { get; init; }
@@ -44,6 +46,14 @@ namespace BrightData.DataTable
         ReadOnlyMemory<float>?                                   _tensors;
         ReadOnlyMemory<uint>?                                    _indices;
         ReadOnlyMemory<WeightedIndexList.Item>?                  _weightedIndices;
+        // Size in bytes of the meta data region as loaded - used to zero-pad subsequent
+        // PersistMetaData writes so stale bytes can never be re-parsed
+        uint                                                      _metaDataSize;
+        // Cache of converted columns keyed by (column index, requested type), guarded by
+        // _columnLock so a SetTensorMappers rebuild cannot race with a GetColumn<T> that
+        // would otherwise cache a wrapper over a reader that has already been replaced.
+        readonly Lock                                                                _columnLock = new();
+        readonly Dictionary<(uint Index, Type DataType), IReadOnlyBufferWithMetaData>  _columnCache = new();
 
         ColumnOrientedDataTable(BrightDataContext context, TableHeader header, Column[] columns, ReadOnlyMemory<byte> metaData, IByteBlockReader reader)
         {
@@ -51,6 +61,7 @@ namespace BrightData.DataTable
             _reader = reader;
             _header = header;
             _columns = columns;
+            _metaDataSize = (uint)metaData.Length;
             if (_header.Orientation != DataTableOrientation.ColumnOriented)
                 throw new ArgumentException("Expected to read a column oriented table", nameof(header));
             if (_header.ColumnCount == 0)
@@ -69,31 +80,128 @@ namespace BrightData.DataTable
             for(var i = 0; i < ColumnCount; i++)
                 ColumnTypes[i] = _columns[i].DataType;
 
-            // read the metadata
+            // read the metadata - the first record is the table metadata,
+            // followed by one record per column
             _columnMetaData = new MetaData[ColumnCount];
             var metadataReader = new BinaryReader(metaData.AsStream(), Encoding.UTF8, true);
-            for (var i = 0; i < ColumnCount + 1; i++) {
-                if (i == 0)
-                    MetaData = new(metadataReader);
-                else
-                    _columnMetaData[i-1] = new(metadataReader);
-            }
-            MetaData ??= new();
+            MetaData = new(metadataReader);
+            for (var i = 1; i < ColumnCount + 1; i++)
+                _columnMetaData[i-1] = new(metadataReader);
 
             // create column readers
             _columnReader       = new IReadOnlyBufferWithMetaData[ColumnCount];
             CreateColumnReaders();
         }
 
+        /// <summary>
+        /// Loads a data table, validating the header and all declared regions against the source size
+        /// </summary>
+        /// <param name="context"></param>
+        /// <param name="reader"></param>
+        /// <returns></returns>
+        /// <exception cref="InvalidDataException">Thrown if the source does not contain a well formed data table</exception>
         public static async Task<IDataTable> Load(BrightDataContext context, IByteBlockReader reader)
         {
-            var headerSize = Unsafe.SizeOf<TableHeader>();
-            var header = (await reader.GetBlock(0, (uint)headerSize)).Span.Cast<byte, TableHeader>()[0];
-            var columnsBlock = reader.GetBlock(header.InfoOffset, header.InfoSizeBytes);
-            var metaDataBlock = reader.GetBlock(header.MetaDataOffset, reader.Size - header.MetaDataOffset);
-            await Task.WhenAll(columnsBlock, metaDataBlock);
-            var columns = columnsBlock.Result.Span.Cast<byte, Column>().ToArray();
-            return new ColumnOrientedDataTable(context, header, columns, metaDataBlock.Result, reader);
+            var columnRecordSize = Unsafe.SizeOf<Column>();
+            try {
+                var headerSize = Unsafe.SizeOf<TableHeader>();
+                if (reader.Size < headerSize)
+                    throw new InvalidDataException($"Source is smaller than a table header ({reader.Size} < {headerSize} bytes)");
+                var header = (await reader.GetBlock(0, (uint)headerSize)).Span.Cast<byte, TableHeader>()[0];
+
+                // version 1 tables encode strings with 2 byte length prefixes, version 2 with 4 -
+                // both layouts are otherwise identical and readable (see ReadStrings for decoding)
+                if (header.Version is not (1 or 2))
+                    throw new InvalidDataException($"Unsupported table header version {header.Version} (expected 1 or 2)");
+                if (header.Orientation != DataTableOrientation.ColumnOriented)
+                    throw new InvalidDataException($"Expected a column oriented data table but found {header.Orientation}");
+                if (header.ColumnCount == 0)
+                    throw new InvalidDataException("Expected data table to contain at least one column");
+                if (header.RowCount == 0)
+                    throw new InvalidDataException("Expected data table to contain at least one row");
+                if (header.InfoSizeBytes % (uint)columnRecordSize != 0)
+                    throw new InvalidDataException($"Column info region size {header.InfoSizeBytes} is not a multiple of the column record size ({columnRecordSize} bytes)");
+
+                ValidateRegions(header, reader.Size);
+
+                var columnsBlock = reader.GetBlock(header.InfoOffset, header.InfoSizeBytes);
+                var metaDataBlock = reader.GetBlock(header.MetaDataOffset, reader.Size - header.MetaDataOffset);
+                await Task.WhenAll(columnsBlock, metaDataBlock);
+
+                if (columnsBlock.Result.Length != header.InfoSizeBytes)
+                    throw new InvalidDataException($"Column info block returned {columnsBlock.Result.Length} bytes but the header declares {header.InfoSizeBytes} bytes");
+                var columns = columnsBlock.Result.Span.Cast<byte, Column>().ToArray();
+
+                if (columns.Length != header.ColumnCount)
+                    throw new InvalidDataException($"Column info block describes {columns.Length} columns but the header declares {header.ColumnCount}");
+
+                // validate per-column data type sizes and that the data region matches the declared layout
+                var expectedDataSize = 0ul;
+                for (var i = 0; i < columns.Length; i++) {
+                    uint size;
+                    try {
+                        size = columns[i].DataType.GetColumnType().Size;
+                    }
+                    catch (ArgumentOutOfRangeException ex) {
+                        throw new InvalidDataException($"Column {i} has an unrecognised data type ({columns[i].DataType})", ex);
+                    }
+                    if (columns[i].DataTypeSize != size)
+                        throw new InvalidDataException($"Column {i} declares a data type size of {columns[i].DataTypeSize} bytes but {columns[i].DataType} requires {size} bytes");
+                    expectedDataSize += (ulong)size * header.RowCount;
+                    if (expectedDataSize > uint.MaxValue)
+                        throw new InvalidDataException($"Declared data layout exceeds the supported uint byte range after column {i}");
+                }
+                if (expectedDataSize != header.DataSizeBytes)
+                    throw new InvalidDataException($"Data region is {header.DataSizeBytes} bytes but {header.ColumnCount} columns x {header.RowCount} rows requires {expectedDataSize} bytes");
+
+                return new ColumnOrientedDataTable(context, header, columns, metaDataBlock.Result, reader);
+            }
+            catch (EndOfStreamException ex)
+            {
+                reader.Dispose();
+                throw new InvalidDataException("Source ended before the declared table data or metadata could be read", ex);
+            }
+            catch
+            {
+                // don't leak the underlying source if loading or table construction fails
+                reader.Dispose();
+                throw;
+            }
+        }
+
+        static void ValidateRegions(TableHeader header, uint sourceSize)
+        {
+            var headerSize = (long)Unsafe.SizeOf<TableHeader>();
+
+            if (header.MetaDataOffset >= sourceSize)
+                throw new InvalidDataException($"Meta data offset {header.MetaDataOffset} leaves no metadata region in the {sourceSize} byte source");
+
+            var regions = new List<(string Name, long Start, long End)> {
+                AddRegion("info", header.InfoOffset, header.InfoSizeBytes),
+                AddRegion("data", header.DataOffset, header.DataSizeBytes),
+                AddRegion("strings", header.StringOffset, header.StringSizeBytes),
+                AddRegion("tensors", header.TensorOffset, header.TensorSizeBytes),
+                AddRegion("binary data", header.BinaryDataOffset, header.BinaryDataSizeBytes),
+                AddRegion("indices", header.IndexOffset, header.IndexSizeBytes),
+                AddRegion("weighted indices", header.WeightedIndexOffset, header.WeightedIndexSizeBytes),
+                AddRegion("metadata", header.MetaDataOffset, sourceSize - header.MetaDataOffset),
+            };
+
+            regions.Sort((a, b) => a.Start == b.Start ? a.End.CompareTo(b.End) : a.Start.CompareTo(b.Start));
+            (string Name, long Start, long End)? previous = null;
+            foreach (var region in regions) {
+                if (region.End > sourceSize)
+                    throw new InvalidDataException($"{region.Name} region (offset {region.Start}, size {region.End - region.Start}) does not fit within the {sourceSize} byte source");
+                if (region.Start != region.End && region.Start < headerSize)
+                    throw new InvalidDataException($"{region.Name} region starts inside the table header");
+                if (region.Start == region.End)
+                    continue;
+                if (previous is { } prev && region.Start < prev.End)
+                    throw new InvalidDataException($"{region.Name} region overlaps the {prev.Name} region");
+                previous = region;
+            }
+
+            static (string, long, long) AddRegion(string name, uint offset, uint size) => (name, offset, (long)offset + size);
         }
 
         public MetaData MetaData { get; }
@@ -104,7 +212,7 @@ namespace BrightData.DataTable
             for (uint i = 1; i < _columns.Length; i++) {
                 var prevColumnType = ColumnTypes[i - 1];
                 var (prevType, prevSize) = prevColumnType.GetColumnType();
-                var nextOffset = prevOffset + prevSize * RowCount;
+                var nextOffset = checked(prevOffset + prevSize * RowCount);
                 CreateColumnReader(prevColumnType, prevType, i - 1, prevOffset, nextOffset - prevOffset);
                 prevOffset = nextOffset;
             }
@@ -118,7 +226,8 @@ namespace BrightData.DataTable
             var ret = new List<string>();
             if (headerStringSizeBytes > 0) {
                 var data = await _reader.GetBlock(headerStringOffset, headerStringSizeBytes);
-                if(_header.Version == 1)
+                // version one tables encode strings with 2 byte length prefixes, version two with 4
+                if (_header.Version == 1)
                     StringCompositeBuffer.Block.Decode2(data.Span, str => ret.Add(new string(str)));
                 else
                     StringCompositeBuffer.Block.Decode4(data.Span, str => ret.Add(new string(str)));
@@ -219,9 +328,10 @@ namespace BrightData.DataTable
         }
 
         /// <summary>
-        /// Saves current meta data into the underlying stream
+        /// Saves current meta data into the underlying source
         /// </summary>
-        public void PersistMetaData()
+        /// <returns></returns>
+        public async Task PersistMetaData()
         {
             using var tempBuffer = new MemoryStream();
             using var metaDataWriter = new BinaryWriter(tempBuffer, Encoding.UTF8, true);
@@ -230,8 +340,22 @@ namespace BrightData.DataTable
                 item.WriteTo(metaDataWriter);
             metaDataWriter.Flush();
 
-            var memory = new Memory<byte>(tempBuffer.GetBuffer(), 0, (int)tempBuffer.Length);
-            _reader.Update(_header.MetaDataOffset, memory);
+            var data = tempBuffer.GetBuffer();
+            var length = (int)tempBuffer.Length;
+
+            // The metadata region runs to the end of the source and carries no length prefix of
+            // its own, so a shorter serialization would leave stale bytes behind that a later
+            // load could re-parse. Zero-pad to the tracked region size to keep the layout
+            // deterministic; a longer serialization extends the underlying source when the
+            // reader supports growth (file-backed and growable memory-backed readers).
+            var writeLength = Math.Max((long)length, (long)_metaDataSize);
+            if (writeLength > int.MaxValue)
+                throw new OverflowException($"Serialized metadata length {writeLength} exceeds the supported byte array range");
+            var memory = new byte[writeLength];
+            Array.Copy(data, memory, length);
+
+            await _reader.Update(_header.MetaDataOffset, memory);
+            _metaDataSize = (uint)writeLength;
         }
 
         public IReadOnlyBufferWithMetaData[] GetColumns(params uint[] columnIndices)
@@ -263,7 +387,14 @@ namespace BrightData.DataTable
             _matrixMapper = matrixMapper;
             _tensor3DMapper = tensor3DMapper;
             _tensor4DMapper = tensor4DMapper;
-            CreateColumnReaders();
+            // Rebuild the base readers and clear the converted column cache as one atomic
+            // step with respect to GetColumn<T> - holding _columnLock across both means a
+            // concurrent GetColumn<T> can never interleave between capturing an old reader
+            // and caching a wrapper for it after the clear.
+            lock (_columnLock) {
+                CreateColumnReaders();
+                _columnCache.Clear();
+            }
         }
 
         public BrightDataContext Context { get; }
@@ -273,6 +404,7 @@ namespace BrightData.DataTable
 
         public Task<T> Get<T>(uint columnIndex, uint rowIndex) where T: notnull
         {
+            ValidateColumnIndex(columnIndex);
             var column = _columnReader[columnIndex];
             if (column.DataType != typeof(T))
                 throw new ArgumentException($"Column {columnIndex} is {column.DataType} but requested {typeof(T)}");
@@ -282,6 +414,7 @@ namespace BrightData.DataTable
 
         public Task<T[]> Get<T>(uint columnIndex, params uint[] rowIndices) where T: notnull
         {
+            ValidateColumnIndex(columnIndex);
             var column = _columnReader[columnIndex];
             if (column.DataType != typeof(T))
                 throw new ArgumentException($"Column {columnIndex} is {column.DataType} but requested {typeof(T)}");
@@ -289,49 +422,35 @@ namespace BrightData.DataTable
             return reader.GetItems(rowIndices);
         }
 
+        // Factories that create the typed column reader for each supported block type
+        static readonly Dictionary<Type, Func<IByteBlockReader, MetaData, uint, uint, uint, IReadOnlyBufferWithMetaData>> BlockReaderFactories = new()
+        {
+            [typeof(bool)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<bool>(reader, metaData, offset, size, blockSize),
+            [typeof(sbyte)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<sbyte>(reader, metaData, offset, size, blockSize),
+            [typeof(byte)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<byte>(reader, metaData, offset, size, blockSize),
+            [typeof(short)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<short>(reader, metaData, offset, size, blockSize),
+            [typeof(ushort)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<ushort>(reader, metaData, offset, size, blockSize),
+            [typeof(int)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<int>(reader, metaData, offset, size, blockSize),
+            [typeof(uint)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<uint>(reader, metaData, offset, size, blockSize),
+            [typeof(long)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<long>(reader, metaData, offset, size, blockSize),
+            [typeof(ulong)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<ulong>(reader, metaData, offset, size, blockSize),
+            [typeof(float)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<float>(reader, metaData, offset, size, blockSize),
+            [typeof(double)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<double>(reader, metaData, offset, size, blockSize),
+            [typeof(decimal)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<decimal>(reader, metaData, offset, size, blockSize),
+            [typeof(DateTime)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<DateTime>(reader, metaData, offset, size, blockSize),
+            [typeof(TimeOnly)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<TimeOnly>(reader, metaData, offset, size, blockSize),
+            [typeof(DateOnly)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<DateOnly>(reader, metaData, offset, size, blockSize),
+            [typeof(DataRangeColumnType)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<DataRangeColumnType>(reader, metaData, offset, size, blockSize),
+            [typeof(MatrixColumnType)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<MatrixColumnType>(reader, metaData, offset, size, blockSize),
+            [typeof(Tensor3DColumnType)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<Tensor3DColumnType>(reader, metaData, offset, size, blockSize),
+            [typeof(Tensor4DColumnType)] = static (reader, metaData, offset, size, blockSize) => new BlockReaderReadOnlyBuffer<Tensor4DColumnType>(reader, metaData, offset, size, blockSize),
+        };
+
         void CreateColumnReader(BrightDataType dataType, Type type, uint columnIndex, uint offset, uint size)
         {
-            IReadOnlyBufferWithMetaData reader;
-            if(type == typeof(bool))
-                reader = new BlockReaderReadOnlyBuffer<bool>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(sbyte))
-                reader = new BlockReaderReadOnlyBuffer<sbyte>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(byte))
-                reader = new BlockReaderReadOnlyBuffer<byte>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(short))
-                reader = new BlockReaderReadOnlyBuffer<short>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(ushort))
-                reader = new BlockReaderReadOnlyBuffer<ushort>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(int))
-                reader = new BlockReaderReadOnlyBuffer<int>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(uint))
-                reader = new BlockReaderReadOnlyBuffer<uint>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(long))
-                reader = new BlockReaderReadOnlyBuffer<long>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(ulong))
-                reader = new BlockReaderReadOnlyBuffer<ulong>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(float))
-                reader = new BlockReaderReadOnlyBuffer<float>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(double))
-                reader = new BlockReaderReadOnlyBuffer<double>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(decimal))
-                reader = new BlockReaderReadOnlyBuffer<decimal>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(DateTime))
-                reader = new BlockReaderReadOnlyBuffer<DateTime>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(TimeOnly))
-                reader = new BlockReaderReadOnlyBuffer<TimeOnly>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(DateOnly))
-                reader = new BlockReaderReadOnlyBuffer<DateOnly>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(DataRangeColumnType))
-                reader = new BlockReaderReadOnlyBuffer<DataRangeColumnType>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(MatrixColumnType))
-                reader = new BlockReaderReadOnlyBuffer<MatrixColumnType>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(Tensor3DColumnType))
-                reader = new BlockReaderReadOnlyBuffer<Tensor3DColumnType>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else if(type == typeof(Tensor4DColumnType))
-                reader = new BlockReaderReadOnlyBuffer<Tensor4DColumnType>(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
-            else
+            if (!BlockReaderFactories.TryGetValue(type, out var factory))
                 throw new NotImplementedException($"{type} is not a supported column type");
+            var reader = factory(_reader, _columnMetaData[columnIndex], offset, size, ReaderBlockSize);
 
             _columnReader[columnIndex] = dataType switch {
                 BrightDataType.String            => new MappedReadOnlyBuffer<uint, string>((IReadOnlyBufferWithMetaData<uint>)reader, GetStrings),
@@ -346,35 +465,45 @@ namespace BrightData.DataTable
             };
         }
 
-        public IReadOnlyBufferWithMetaData<T> GetColumn<T>(uint index) 
+        public IReadOnlyBufferWithMetaData<T> GetColumn<T>(uint index)
             where T: notnull
         {
+            ValidateColumnIndex(index);
             var typeofT = typeof(T);
-            var reader = _columnReader[index];
-            var dataType = reader.DataType;
+            var key = (index, typeofT);
 
-            if(dataType == typeofT)
-                return (IReadOnlyBufferWithMetaData<T>)reader;
+            // The lock serializes the reader capture, cache lookup and cache insert against
+            // SetTensorMappers' rebuild + clear so a wrapper over a replaced reader can
+            // never be inserted after the clear. ConvertToBuffer only allocates wrapper
+            // objects (no I/O) so the critical section stays cheap.
+            lock (_columnLock) {
+                var reader = _columnReader[index];
 
-            if (typeofT == typeof(object)) {
-                var ret = new ReadOnlyBufferMetaDataWrapper<object>(reader.ToObjectBuffer(), _columnMetaData[index]);
-                return (IReadOnlyBufferWithMetaData<T>)ret;
+                if (reader.DataType == typeofT)
+                    return (IReadOnlyBufferWithMetaData<T>)reader;
+
+                if (_columnCache.TryGetValue(key, out var cached))
+                    return (IReadOnlyBufferWithMetaData<T>)cached;
+
+                // ConvertToBuffer handles object/string/numeric conversions and throws a
+                // descriptive NotImplementedException when the conversion is unsupported
+                var ret = new ReadOnlyBufferMetaDataWrapper<T>(reader.ConvertToBuffer<T>(), _columnMetaData[index]);
+                _columnCache[key] = ret;
+                return ret;
             }
-
-            if (typeofT == typeof(string)) {
-                var ret = new ReadOnlyBufferMetaDataWrapper<string>(reader.ToStringBuffer(), _columnMetaData[index]);
-                return (IReadOnlyBufferWithMetaData<T>)ret;
-            }
-
-            if (dataType.GetBrightDataType().IsNumeric() && typeofT.GetBrightDataType().IsNumeric()) {
-                var converter = StaticConverters.GetConverter(dataType, typeof(T));
-                return new ReadOnlyBufferMetaDataWrapper<T>((IReadOnlyBuffer<T>)GenericTypeMapping.TypeConverter(typeof(T), reader, converter), _columnMetaData[index]);
-            }
-
-            throw new NotImplementedException($"Not able to create a column of type {typeof(T)} from {dataType}");
         }
 
-        public IReadOnlyBufferWithMetaData GetColumn(uint index) => _columnReader[index];
+        void ValidateColumnIndex(uint index)
+        {
+            if (index >= ColumnCount)
+                throw new ArgumentOutOfRangeException(nameof(index), $"Column index {index} is out of range - the table has {ColumnCount} columns");
+        }
+
+        public IReadOnlyBufferWithMetaData GetColumn(uint index)
+        {
+            ValidateColumnIndex(index);
+            return _columnReader[index];
+        }
 
         public IDataDimension[] Dimensions
         {

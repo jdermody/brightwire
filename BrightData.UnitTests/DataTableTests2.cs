@@ -1,6 +1,12 @@
-﻿using System.IO;
+using System;
+using System.IO;
 using System.Linq;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
+using BrightData.Buffer.ByteBlockReaders;
+using BrightData.DataTable;
+using BrightData.DataTable.Columns;
 using BrightData.LinearAlgebra.ReadOnly;
 using BrightData.Types;
 using AwesomeAssertions;
@@ -267,7 +273,7 @@ namespace BrightData.UnitTests
         {
             using var table = await CreateSimpleTable();
             table.MetaData.Set("test", 123);
-            table.PersistMetaData();
+            await table.PersistMetaData();
             var buffer = table.GetRowsBuffer<int, float>();
             var index = 1;
             await foreach (var row in buffer) {
@@ -300,6 +306,159 @@ namespace BrightData.UnitTests
             var vals = firstRow.GetMany<string>(0, 1);
             vals[0].Should().Be("1");
             vals[1].Should().Be("2");
+        }
+
+        [Fact]
+        public async Task PersistMetaData_GrowsInMemorySource()
+        {
+            var builder = _context.CreateTableBuilder();
+            builder.CreateColumn<int>();
+            builder.AddRow(1);
+
+            using var stream = new MemoryStream();
+            await builder.WriteTo(stream);
+            var originalSize = (uint)stream.Length;
+
+            var memory = new Memory<byte>(stream.GetBuffer(), 0, (int)stream.Length);
+            using var reader = new MemoryByteBlockReader(memory, stream);
+            using var table = await ColumnOrientedDataTable.Load(_context, reader);
+
+            table.MetaData.Set("NewMetadata", "a sufficiently long value to force metadata growth");
+            await table.PersistMetaData();
+
+            reader.Size.Should().BeGreaterThan(originalSize);
+
+            using var reloaded = await ColumnOrientedDataTable.Load(_context, reader);
+            reloaded.MetaData.ToString().Should().Contain("NewMetadata");
+            reloaded.MetaData.Get("NewMetadata", string.Empty).Should().Be("a sufficiently long value to force metadata growth");
+        }
+
+        [Fact]
+        public async Task CustomColumnConversion_CreatesTargetTypeBuffer()
+        {
+            using var table = await CreateSimpleTable();
+            var conversion = new CustomColumnConversionInfo<int, string>(0, x => x.ToString());
+            var converted = await conversion.Convert(table);
+
+            converted.DataType.Should().Be(typeof(string));
+            (await converted.ToArray<string>()).Should().Equal("1", "2");
+        }
+
+        [Fact]
+        public async Task Load_RejectsSourceSmallerThanHeader()
+        {
+            await AssertInvalidTableAsync(new byte[Unsafe.SizeOf<TableHeader>() - 1]);
+        }
+
+        [Fact]
+        public async Task Load_RejectsUnsupportedVersion()
+        {
+            var headerSize = Unsafe.SizeOf<TableHeader>();
+            var bytes = new byte[headerSize + 8];
+            var header = new TableHeader
+            {
+                Version = 3,
+                Orientation = DataTableOrientation.ColumnOriented,
+                ColumnCount = 1,
+                RowCount = 1,
+                MetaDataOffset = (uint)bytes.Length - 4
+            };
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref header, 1)).CopyTo(bytes.AsSpan());
+
+            await AssertInvalidTableAsync(bytes);
+        }
+
+        [Fact]
+        public async Task Load_RejectsMisalignedColumnInfoRegion()
+        {
+            var headerSize = Unsafe.SizeOf<TableHeader>();
+            var bytes = new byte[headerSize + 8];
+            var header = new TableHeader
+            {
+                Version = 2,
+                Orientation = DataTableOrientation.ColumnOriented,
+                ColumnCount = 1,
+                RowCount = 1,
+                InfoOffset = (uint)headerSize,
+                InfoSizeBytes = 1,
+                MetaDataOffset = (uint)bytes.Length - 4
+            };
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref header, 1)).CopyTo(bytes.AsSpan());
+
+            await AssertInvalidTableAsync(bytes);
+        }
+
+        [Fact]
+        public async Task Load_RejectsOverlappingRegions()
+        {
+            var headerSize = Unsafe.SizeOf<TableHeader>();
+            var bytes = new byte[headerSize + 16];
+            var header = new TableHeader
+            {
+                Version = 2,
+                Orientation = DataTableOrientation.ColumnOriented,
+                ColumnCount = 1,
+                RowCount = 1,
+                InfoOffset = (uint)headerSize,
+                InfoSizeBytes = 8,
+                DataOffset = (uint)headerSize,
+                DataSizeBytes = 8,
+                MetaDataOffset = (uint)bytes.Length - 4
+            };
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref header, 1)).CopyTo(bytes.AsSpan());
+
+            await AssertInvalidTableAsync(bytes);
+        }
+
+        [Fact]
+        public async Task Load_RejectsMissingMetadataRegion()
+        {
+            var headerSize = Unsafe.SizeOf<TableHeader>();
+            var bytes = new byte[headerSize + 4];
+            var header = new TableHeader
+            {
+                Version = 2,
+                Orientation = DataTableOrientation.ColumnOriented,
+                ColumnCount = 1,
+                RowCount = 1,
+                MetaDataOffset = (uint)bytes.Length
+            };
+            MemoryMarshal.AsBytes(MemoryMarshal.CreateReadOnlySpan(ref header, 1)).CopyTo(bytes.AsSpan());
+
+            await AssertInvalidTableAsync(bytes);
+        }
+
+        [Theory]
+        [InlineData((byte)1)]
+        [InlineData((byte)2)]
+        public async Task Load_ReadsBothStringEncodingVersions(byte version)
+        {
+            // version 1 tables store strings with 2 byte length prefixes and version 2 with 4 -
+            // the loader must decode each according to the header version
+            var builder = _context.CreateTableBuilder();
+            builder.CreateColumn<string>();
+            builder.AddRow("a row");
+            builder.AddRow("another row");
+            using var source = await builder.BuildInMemory();
+
+            using var stream = new MemoryStream();
+            var writer = new ColumnOrientedDataTableWriter();
+            await writer.Write(source.MetaData, source.GetColumns(), stream, version);
+
+            stream.Seek(0, SeekOrigin.Begin);
+            using var table = await _context.LoadTableFromStream(stream);
+            table.GetColumn<string>(0).Size.Should().Be(2u);
+            (await table.Get<string>(0, 0)).Should().Be("a row");
+            (await table.Get<string>(0, 1)).Should().Be("another row");
+        }
+
+        async Task AssertInvalidTableAsync(byte[] data)
+        {
+            using var reader = new MemoryByteBlockReader(data);
+            await Assert.ThrowsAsync<InvalidDataException>(async () =>
+            {
+                _ = await ColumnOrientedDataTable.Load(_context, reader);
+            });
         }
     }
 }

@@ -18,13 +18,20 @@ namespace BrightData.DataTable.Rows
         /// <summary>
         /// Gets a value from the row
         /// </summary>
-        /// <typeparam name="T"></typeparam>
-        /// <param name="columnIndex"></param>
-        /// <returns></returns>
-        /// <exception cref="InvalidCastException"></exception>
+        /// <typeparam name="T">Type to retrieve</typeparam>
+        /// <param name="columnIndex">Column index</param>
+        /// <returns>The value, converted to T if necessary</returns>
+        /// <exception cref="InvalidCastException">Thrown if the stored value is null or cannot be converted to T</exception>
+        /// <remarks>
+        /// Conversion uses <see cref="Convert.ChangeType(object, Type)"/>, which only supports types implementing
+        /// <see cref="IConvertible"/> - target types outside that set (e.g. enums or plain structs) must match the
+        /// stored type exactly or an <see cref="InvalidCastException"/> is thrown.
+        /// </remarks>
         public T Get<T>(uint columnIndex)
         {
             var ret = Get(columnIndex);
+            if (ret is null)
+                throw new InvalidCastException($"Column {columnIndex} contains a null value but {typeof(T)} was requested");
             if (ret.GetType() != typeof(T))
             {
                 if (typeof(T) == typeof(string))
@@ -38,9 +45,9 @@ namespace BrightData.DataTable.Rows
                 {
                     return (T)Convert.ChangeType(ret, typeof(T));
                 }
-                catch
+                catch (Exception ex)
                 {
-                    throw new InvalidCastException($"Column {columnIndex} is {ret.GetType()} but requested {typeof(T)} and could not be converted");
+                    throw new InvalidCastException($"Column {columnIndex} is {ret.GetType()} but requested {typeof(T)} and could not be converted", ex);
                 }
             }
 

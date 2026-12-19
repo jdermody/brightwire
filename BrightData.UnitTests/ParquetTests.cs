@@ -1047,7 +1047,7 @@ namespace BrightData.UnitTests
             public MetaData MetaData { get; } = new();
             public BrightDataContext Context => throw new NotSupportedException();
             public IDataDimension[] Dimensions => [];
-            public void PersistMetaData() => throw new NotSupportedException();
+            public Task PersistMetaData() => throw new NotSupportedException();
             public IReadOnlyBufferWithMetaData GetColumn(uint index) => throw new NotSupportedException();
             public IReadOnlyBufferWithMetaData<T> GetColumn<T>(uint index) where T : notnull => throw new NotSupportedException();
             public Task<T> Get<T>(uint columnIndex, uint rowIndex) where T : notnull => throw new NotSupportedException();

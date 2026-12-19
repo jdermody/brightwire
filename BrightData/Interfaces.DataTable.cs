@@ -389,7 +389,8 @@ namespace BrightData
         /// <summary>
         /// Persists changes in the metadata to the underlying storage
         /// </summary>
-        void PersistMetaData();
+        /// <returns></returns>
+        Task PersistMetaData();
 
         /// <summary>
         /// Returns a column

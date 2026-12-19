@@ -24,10 +24,19 @@ namespace BrightData.DataTable
         int maxBlockSize = Consts.DefaultMaxBlockSize,
         uint? maxInMemoryBlocks = Consts.DefaultMaxBlocksInMemory)
     {
-        public async Task Write(MetaData tableMetaData, IReadOnlyBufferWithMetaData[] buffers, Stream output)
+        public async Task Write(MetaData tableMetaData, IReadOnlyBufferWithMetaData[] buffers, Stream output, byte version = 2)
         {
+            if (version is not (1 or 2))
+                throw new ArgumentException($"Unsupported table version {version} - only version 1 (2 byte string length prefixes) and version 2 (4 byte) can be written", nameof(version));
+            if (buffers.Length == 0)
+                throw new ArgumentException("Expected at least one column", nameof(buffers));
+            if (!output.CanSeek)
+                throw new ArgumentException("Output stream must be seekable - the table header is written first and patched in place after the data is written", nameof(output));
+
             // check that all columns have the same number of rows
             var firstColumn = buffers[0];
+            if (firstColumn.Size == 0)
+                throw new ArgumentException("Expected columns to contain at least one row", nameof(buffers));
             foreach (var otherColumn in buffers.Skip(1)) {
                 if (firstColumn.Size != otherColumn.Size)
                     throw new ArgumentException("Columns have different sizes", nameof(buffers));
@@ -36,7 +45,7 @@ namespace BrightData.DataTable
             // write the header
             var header = new TableHeader();
             output.Write(MemoryMarshal.CreateReadOnlySpan(ref header, 1).AsBytes());
-            header.Version = 2;
+            header.Version = version;
             header.Orientation = DataTableOrientation.ColumnOriented;
             header.ColumnCount = (uint)buffers.Length;
             header.RowCount = firstColumn.Size;
@@ -87,13 +96,16 @@ namespace BrightData.DataTable
             }
             header.DataSizeBytes = (uint)(output.Position - header.DataOffset);
 
-            // write the strings
+            // write the strings - version one tables use 2 byte length prefixes, version two uses 4
             if (stringWriter.IsValueCreated) {
+                Action<string, BlockCallback<byte>> encode = version == 1
+                    ? StringCompositeBuffer.Block.Encode2
+                    : StringCompositeBuffer.Block.Encode4;
                 uint totalSize = 0;
                 header.StringOffset = (uint)output.Position;
                 await stringWriter.Value.ForEachBlock(block => {
                     foreach (var str in block) {
-                        StringCompositeBuffer.Block.Encode4(str, bytes => {
+                        encode(str, bytes => {
                             output.Write(bytes);
                             totalSize += (uint)bytes.Length;
                         });
@@ -178,40 +190,31 @@ namespace BrightData.DataTable
             return ret;
         }
 
+        // Factories for writing each supported struct column type to the stream
+        static readonly Dictionary<Type, Func<IReadOnlyBuffer, Stream, Task>> StructWriters = new()
+        {
+            [typeof(bool)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<bool>)buffer, stream),
+            [typeof(sbyte)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<sbyte>)buffer, stream),
+            [typeof(byte)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<byte>)buffer, stream),
+            [typeof(short)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<short>)buffer, stream),
+            [typeof(ushort)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<ushort>)buffer, stream),
+            [typeof(int)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<int>)buffer, stream),
+            [typeof(uint)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<uint>)buffer, stream),
+            [typeof(long)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<long>)buffer, stream),
+            [typeof(ulong)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<ulong>)buffer, stream),
+            [typeof(float)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<float>)buffer, stream),
+            [typeof(double)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<double>)buffer, stream),
+            [typeof(decimal)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<decimal>)buffer, stream),
+            [typeof(DateTime)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<DateTime>)buffer, stream),
+            [typeof(TimeOnly)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<TimeOnly>)buffer, stream),
+            [typeof(DateOnly)] = static (buffer, stream) => WriteStructs((IReadOnlyBuffer<DateOnly>)buffer, stream),
+        };
+
         static Task WriteStructs(IReadOnlyBuffer buffer, Stream stream)
         {
-            var type = buffer.DataType;
-            if (type == typeof(bool))
-                return WriteStructs((IReadOnlyBuffer<bool>)buffer, stream);
-            if (type == typeof(sbyte))
-                return WriteStructs((IReadOnlyBuffer<sbyte>)buffer, stream);
-            if (type == typeof(byte))
-                return WriteStructs((IReadOnlyBuffer<byte>)buffer, stream);
-            if (type == typeof(short))
-                return WriteStructs((IReadOnlyBuffer<short>)buffer, stream);
-            if (type == typeof(ushort))
-                return WriteStructs((IReadOnlyBuffer<ushort>)buffer, stream);
-            if (type == typeof(int))
-                return WriteStructs((IReadOnlyBuffer<int>)buffer, stream);
-            if (type == typeof(uint))
-                return WriteStructs((IReadOnlyBuffer<uint>)buffer, stream);
-            if (type == typeof(long))
-                return WriteStructs((IReadOnlyBuffer<long>)buffer, stream);
-            if (type == typeof(ulong))
-                return WriteStructs((IReadOnlyBuffer<ulong>)buffer, stream);
-            if (type == typeof(float))
-                return WriteStructs((IReadOnlyBuffer<float>)buffer, stream);
-            if (type == typeof(double))
-                return WriteStructs((IReadOnlyBuffer<double>)buffer, stream);
-            if (type == typeof(decimal))
-                return WriteStructs((IReadOnlyBuffer<decimal>)buffer, stream);
-            if (type == typeof(DateTime))
-                return WriteStructs((IReadOnlyBuffer<DateTime>)buffer, stream);
-            if (type == typeof(TimeOnly))
-                return WriteStructs((IReadOnlyBuffer<TimeOnly>)buffer, stream);
-            if (type == typeof(DateOnly))
-                return WriteStructs((IReadOnlyBuffer<DateOnly>)buffer, stream);
-            throw new NotImplementedException($"{type} is not a supported column type");
+            if (StructWriters.TryGetValue(buffer.DataType, out var writer))
+                return writer(buffer, stream);
+            throw new NotImplementedException($"{buffer.DataType} is not a supported column type");
         }
         static Task WriteStructs<T>(IReadOnlyBuffer<T> input, Stream stream) where T : unmanaged
         {
@@ -226,7 +229,7 @@ namespace BrightData.DataTable
             where CT : unmanaged
         {
             if (buffer is IHaveDistinctItemCount { DistinctItems: not null } hasDistinctItems) {
-                var encodingTable = new Dictionary<T, CT>((int)hasDistinctItems.DistinctItems.Value);
+                var encodingTable = new Dictionary<T, CT>(GetCapacityHint(hasDistinctItems.DistinctItems));
 
                 return buffer.ForEachBlock(block => {
                     using var temp = SpanOwner<CT>.Allocate(block.Length);
@@ -254,6 +257,10 @@ namespace BrightData.DataTable
                 stream.Write(span.AsBytes());
             });
         }
+
+        // Bounded capacity hint for encoding dictionaries - shared with Encode<T> via
+        // ExtensionMethods.GetEncodingCapacityHint so the cap lives in one place
+        static int GetCapacityHint(uint? distinctItems) => ExtensionMethods.GetEncodingCapacityHint(distinctItems);
 
         static Task WriteDataRange<T, IT>(IReadOnlyBuffer<T> buffer, ICompositeBuffer<IT> indices, Stream stream)
             where T : IHaveSize, IHaveReadOnlyTensorSegment<IT>
@@ -298,7 +305,7 @@ namespace BrightData.DataTable
             Stream stream)
         {
             var stringTable = buffer is IHaveDistinctItemCount { DistinctItems: not null } distinctItems
-                ? new Dictionary<string, uint>((int)distinctItems.DistinctItems.Value)
+                ? new Dictionary<string, uint>(GetCapacityHint(distinctItems.DistinctItems))
                 : null;
 
             await Convert(buffer, stream, (in string str, ref uint to) => {

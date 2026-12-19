@@ -16,7 +16,7 @@
     public record struct MatrixColumnType(uint StartIndex, uint RowCount, uint ColumnCount) : IHaveSize
     {
         /// <inheritdoc />
-        public readonly uint Size => RowCount * ColumnCount;
+        public readonly uint Size => checked(RowCount * ColumnCount);
     }
 
     /// <summary>
@@ -29,7 +29,7 @@
     public record struct Tensor3DColumnType(uint StartIndex, uint Depth, uint RowCount, uint ColumnCount) : IHaveSize
     {
         /// <inheritdoc />
-        public readonly uint Size => Depth * RowCount * ColumnCount;
+        public readonly uint Size => checked(Depth * RowCount * ColumnCount);
     }
 
     /// <summary>
@@ -43,6 +43,6 @@
     public record struct Tensor4DColumnType(uint StartIndex, uint Count, uint Depth, uint RowCount, uint ColumnCount) : IHaveSize
     {
         /// <inheritdoc />
-        public readonly uint Size => Count * Depth * RowCount * ColumnCount;
+        public readonly uint Size => checked(Count * Depth * RowCount * ColumnCount);
     }
 }

@@ -388,6 +388,16 @@ namespace BrightData
         /// <returns></returns>
         public static bool CanEncode(this IHaveDistinctItemCount buffer) => buffer.DistinctItems.HasValue;
 
+        // Upper bound for dictionary/HashSet capacity hints derived from distinct-item counts.
+        // These counts are uints, so an unchecked (int) cast wraps negative above int.MaxValue -
+        // capping the hint keeps the cast safe and avoids oversized pre-allocation. The
+        // collections grow on demand if the true count exceeds the cap.
+        internal const int MaxEncodingCapacity = 1 << 20;
+
+        internal static int GetEncodingCapacityHint(uint? distinctItems) => distinctItems is uint count
+            ? (int)Math.Min(count, MaxEncodingCapacity)
+            : 0;
+
         /// <summary>
         /// Encoding a composite buffer maps each item to an index and returns both the mapping table and a new composite buffer of the indices
         /// </summary>
@@ -408,7 +418,7 @@ namespace BrightData
         ) where T : notnull {
             if(!buffer.DistinctItems.HasValue)
                 throw new ArgumentException("Buffer cannot be encoded as the number of distinct items is not known - create the composite buffer with a high max distinct items", nameof(buffer));
-            var table = new Dictionary<T, uint>((int)buffer.DistinctItems.Value);
+            var table = new Dictionary<T, uint>(GetEncodingCapacityHint(buffer.DistinctItems));
             var data = new UnmanagedCompositeBuffer<uint>(tempStreams, blockSize, maxBlockSize, maxInMemoryBlocks);
 
             buffer.ForEachBlock(block => {
@@ -991,6 +1001,36 @@ namespace BrightData
             if (buffer.DataType == typeof(string))
                 return (IReadOnlyBuffer<string>)buffer;
             return GenericTypeMapping.ToStringBuffer(buffer);
+        }
+
+        /// <summary>
+        /// Converts a buffer to the specified type, reusing the buffer when it already matches the target type.
+        /// Supports object and string conversions as well as numeric-to-numeric conversions.
+        /// </summary>
+        /// <typeparam name="T">Target type</typeparam>
+        /// <param name="buffer">Buffer to convert</param>
+        /// <returns>A buffer of type T</returns>
+        /// <exception cref="NotImplementedException">Thrown if the buffer cannot be converted to T</exception>
+        public static IReadOnlyBuffer<T> ConvertToBuffer<T>(this IReadOnlyBuffer buffer) where T : notnull
+        {
+            var typeofT = typeof(T);
+            var bufferType = buffer.DataType;
+
+            if (bufferType == typeofT)
+                return (IReadOnlyBuffer<T>)buffer;
+
+            if (typeofT == typeof(object))
+                return (IReadOnlyBuffer<T>)buffer.ToObjectBuffer();
+
+            if (typeofT == typeof(string))
+                return (IReadOnlyBuffer<T>)buffer.ToStringBuffer();
+
+            if (bufferType.GetBrightDataType().IsNumeric() && typeofT.GetBrightDataType().IsNumeric()) {
+                var converter = StaticConverters.GetConverter(bufferType, typeof(T));
+                return (IReadOnlyBuffer<T>)GenericTypeMapping.TypeConverter(typeof(T), buffer, converter);
+            }
+
+            throw new NotImplementedException($"Not able to create a buffer of type {typeofT} from {bufferType}");
         }
 
         /// <summary>

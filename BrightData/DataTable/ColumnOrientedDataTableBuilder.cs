@@ -200,6 +200,23 @@ namespace BrightData.DataTable
 
         public void AddRow(params object[] items)
         {
+            if (items.Length != ColumnCount)
+                throw new ArgumentException($"Expected {ColumnCount} items to match the column count but received {items.Length}", nameof(items));
+
+            // Validate every item before appending any so a mismatch part-way through
+            // cannot leave the columns with inconsistent row counts. IsInstanceOfType
+            // mirrors the (T)obj cast that AppendObject performs.
+            for (int i = 0; i < items.Length; i++) {
+                var columnType = _columns[i].DataType;
+                var item = items[i];
+                if (item is null) {
+                    if (columnType.IsValueType)
+                        throw new ArgumentException($"Null item at index {i} is not valid for value type column {columnType}", nameof(items));
+                }
+                else if (!columnType.IsInstanceOfType(item))
+                    throw new ArgumentException($"Item {i} of type {item.GetType()} is not compatible with column {i} of type {columnType}", nameof(items));
+            }
+
             for(int i = 0, len = items.Length; i < len; i++)
                 _columns[i].AppendObject(items[i]);
             ++RowCount;

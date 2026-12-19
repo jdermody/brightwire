@@ -53,8 +53,12 @@ namespace BrightData.Buffer.Composite
             _maxInMemoryBlocks    = maxInMemoryBlocks;
             _maxBlockSize         = maxBlockSize;
 
-            if ((_maxDistinctItems = maxDistinctItems) > 0)
-                _distinct = new HashSet<T>((int)maxDistinctItems!.Value / 32);
+            if ((_maxDistinctItems = maxDistinctItems) > 0) {
+                // Divide in uint space first - casting a huge configured limit to int before dividing
+                // wraps negative and throws from the HashSet constructor. The cap avoids oversized
+                // pre-allocation for extreme limits (the HashSet grows on demand).
+                _distinct = new HashSet<T>((int)Math.Min(maxDistinctItems!.Value / 32, (uint)ExtensionMethods.MaxEncodingCapacity));
+            }
         }
 
         public Guid Id { get; } = Guid.NewGuid();

@@ -100,7 +100,10 @@ namespace BrightData.DataTable.Columns
                 ret |= ColumnClass.Tensor;
             if (type.IsIndexedList())
                 ret |= ColumnClass.IndexBased;
-            if (type.IsContinuous())
+            // There is no dedicated "continuous" column class, so the DateTime flag is
+            // reserved for actual date/time types rather than every continuous type
+            // (which would incorrectly flag all numeric columns as date/time).
+            if (type is BrightDataType.Date or BrightDataType.DateOnly or BrightDataType.TimeOnly)
                 ret |= ColumnClass.DateTime;
             if (type.IsInteger())
                 ret |= ColumnClass.Integer;

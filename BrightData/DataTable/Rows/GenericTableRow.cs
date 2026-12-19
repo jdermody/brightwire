@@ -41,6 +41,6 @@ namespace BrightData.DataTable.Rows
         }
 
         /// <inheritdoc />
-        public override string ToString() => string.Join('|', Values.Select(x => x.ToString()));
+        public override string ToString() => string.Join('|', Values.Select(x => x?.ToString() ?? string.Empty));
     }
 }

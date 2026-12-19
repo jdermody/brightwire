@@ -589,6 +589,45 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
+        public async Task MemoryByteBlockReader_UpdateExtendsBuffer()
+        {
+            var initial = new byte[] { 1, 2, 3, 4 };
+            using var reader = new MemoryByteBlockReader(initial);
+
+            await reader.Update(2, new byte[] { 5, 6, 7 });
+
+            reader.Size.Should().Be(5u);
+            var block = await reader.GetBlock(0, 5);
+            block.ToArray().Should().Equal(1, 2, 5, 6, 7);
+        }
+
+        [Fact]
+        public async Task MemoryByteBlockReader_UpdateBeyondEndZeroFillsGap()
+        {
+            var initial = new byte[] { 1, 2, 3, 4 };
+            using var reader = new MemoryByteBlockReader(initial);
+
+            await reader.Update(6, new byte[] { 5, 6 });
+
+            reader.Size.Should().Be(8u);
+            var block = await reader.GetBlock(0, 8);
+            block.ToArray().Should().Equal(1, 2, 3, 4, 0, 0, 5, 6);
+        }
+
+        [Fact]
+        public async Task MemoryByteBlockReader_UpdateInPlaceDoesNotChangeSize()
+        {
+            var initial = new byte[] { 1, 2, 3, 4 };
+            using var reader = new MemoryByteBlockReader(initial);
+
+            await reader.Update(1, new byte[] { 9 });
+
+            reader.Size.Should().Be(4u);
+            var block = await reader.GetBlock(0, 4);
+            block.ToArray().Should().Equal(1, 9, 3, 4);
+        }
+
+        [Fact]
         public async Task BlockReaderReadOnlyBuffer_OutOfRangeBlock_Throws()
         {
             var data = new[] { 1, 2, 3, 4, 5, 6 };

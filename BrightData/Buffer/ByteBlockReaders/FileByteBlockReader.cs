@@ -45,9 +45,13 @@ namespace BrightData.Buffer.ByteBlockReaders
         public async Task Update(uint byteOffset, ReadOnlyMemory<byte> data)
         {
             await RandomAccess.WriteAsync(_file, data, byteOffset);
+            // The write may extend the file - keep Size accurate for subsequent reads
+            var length = (uint)RandomAccess.GetLength(_file);
+            if (length > Size)
+                Size = length;
         }
 
         public string Path { get; }
-        public uint Size { get; }
+        public uint Size { get; private set; }
     }
 }
