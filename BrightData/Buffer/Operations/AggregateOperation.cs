@@ -33,12 +33,12 @@ namespace BrightData.Buffer.Operations
                 notify.OnStartOperation(_id, msg);
         }
 
-        public void OnOperationProgress(Guid operationId, float progressPercent)
+        public void OnOperationProgress(Guid operationId, float progress)
         {
             // Operations run concurrently, so all state mutations must be locked
             float? aggregate = null;
             lock (_lock) {
-                _taskProgress[operationId] = progressPercent;
+                _taskProgress[operationId] = progress;
                 if (count > 0 && ++_progressNotifications % count == 0)
                     aggregate = _taskProgress.Values.Average();
             }

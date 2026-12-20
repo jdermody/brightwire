@@ -97,11 +97,48 @@ namespace BrightData.UnitTests
         {
             var input = new[] { 1, 2, 3 };
             var permutations = input.FindPermutations().ToArray();
+
+            // Each contiguous block combined with each item that follows it:
+            // [1]+2, [1]+3, [1,2]+3, [2]+3 - (n+1)n(n-1)/6 = 4 results for n=3
             permutations.Length.Should().Be(4);
             permutations[0].Should().BeEquivalentTo(ImmutableList.Create(1, 2));
             permutations[1].Should().BeEquivalentTo(ImmutableList.Create(1, 3));
             permutations[2].Should().BeEquivalentTo(ImmutableList.Create(1, 2, 3));
             permutations[3].Should().BeEquivalentTo(ImmutableList.Create(2, 3));
+        }
+
+        [Fact]
+        public void FindPermutations_WithMaxResults_StopsAtBound()
+        {
+            var input = new[] { 1, 2, 3 };
+
+            // Uncapped: (n+1)n(n-1)/6 = 4 results for n=3
+            var uncapped = input.FindPermutations().ToArray();
+            uncapped.Length.Should().Be(4);
+
+            // Capped: enumeration stops once the bound is reached, yielding the same prefix
+            var capped = input.FindPermutations(2).ToArray();
+            capped.Length.Should().Be(2);
+            for (var i = 0; i < capped.Length; i++)
+                capped[i].Should().BeEquivalentTo(uncapped[i]);
+
+            // Cap beyond the total yields everything; zero cap yields nothing
+            input.FindPermutations(100).ToArray().Length.Should().Be(4);
+            input.FindPermutations(0).ToArray().Length.Should().Be(0);
+
+            // Single-element input takes the special-case path
+            new[] { 1 }.FindPermutations(0).ToArray().Should().BeEmpty();
+            new[] { 1 }.FindPermutations().ToArray().Length.Should().Be(1);
+        }
+
+        [Fact]
+        public void FindPermutations_NegativeMaxResults_Throws()
+        {
+            var input = new[] { 1, 2, 3 };
+
+            var act = () => input.FindPermutations(-1).ToArray();
+
+            act.Should().Throw<ArgumentOutOfRangeException>();
         }
 
         [Fact]

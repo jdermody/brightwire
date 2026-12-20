@@ -58,7 +58,7 @@ namespace BrightData
         /// <param name="vector"></param>
         /// <typeparam name="T"></typeparam>
         /// <returns></returns>
-        public static BitVector Clone<T>(T vector) where T : IBitVector, allows ref struct => new(vector.AsSpan(), vector.Size);
+        public static BitVector Clone<T>(this T vector) where T : IBitVector, allows ref struct => new(vector.AsSpan(), vector.Size);
 
         /// <summary>
         /// Returns a new vector that has been XORed with this and another vector

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Buffers;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -92,6 +93,8 @@ namespace BrightData
             return false;
         }
 
+        static readonly ConcurrentDictionary<(Type From, Type To), bool> ConversionCache = new();
+
         /// <summary>
         /// Checks if one type can be cast to another
         /// </summary>
@@ -100,16 +103,19 @@ namespace BrightData
         /// <returns></returns>
         public static bool HasConversionOperator(this Type from, Type to)
         {
-            UnaryExpression BodyFunction(Expression body) => Expression.Convert(body, to);
-            var inp = Expression.Parameter(from, "inp");
-            try {
-                // If this succeeds then we can cast 'from' type to 'to' type using implicit coercion
-                Expression.Lambda(BodyFunction(inp), inp).Compile();
-                return true;
-            }
-            catch (InvalidOperationException) {
-                return false;
-            }
+            ArgumentNullException.ThrowIfNull(from);
+            ArgumentNullException.ThrowIfNull(to);
+            return ConversionCache.GetOrAdd((from, to), static key => {
+                try {
+                    // If this succeeds then we can cast 'from' type to 'to' type using implicit coercion
+                    var inp = Expression.Parameter(key.From, "inp");
+                    Expression.Lambda(Expression.Convert(inp, key.To), inp).Compile();
+                    return true;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException) {
+                    return false;
+                }
+            });
         }
 
         /// <summary>
@@ -139,12 +145,17 @@ namespace BrightData
         /// <returns></returns>
         public static (T[] Training, T[] Test) Split<T>(this T[] seq, double trainPercentage = 0.8)
         {
-            var input = Enumerable.Range(0, seq.Length).ToList();
-            int trainingCount = System.Convert.ToInt32(seq.Length * trainPercentage);
-            return (
-                input.Take(trainingCount).Select(i => seq[i]).ToArray(),
-                input.Skip(trainingCount).Select(i => seq[i]).ToArray()
-            );
+            ArgumentNullException.ThrowIfNull(seq);
+            if (!double.IsFinite(trainPercentage) || trainPercentage is < 0 or > 1)
+                throw new ArgumentOutOfRangeException(nameof(trainPercentage), trainPercentage, "Train percentage must be between 0 and 1 inclusive.");
+            var trainingCount = Math.Clamp(System.Convert.ToInt32(seq.Length * trainPercentage), 0, seq.Length);
+            // Segment copies instead of an int[Length] index list plus LINQ Take/Skip iterators:
+            // identical order-preserving semantics, O(n) with no intermediate allocations.
+            var training = new T[trainingCount];
+            Array.Copy(seq, 0, training, 0, trainingCount);
+            var test = new T[seq.Length - trainingCount];
+            Array.Copy(seq, trainingCount, test, 0, test.Length);
+            return (training, test);
         }
 
         /// <summary>
@@ -157,6 +168,12 @@ namespace BrightData
         /// <returns></returns>
         public static T[] Bag<T>(this T[] list, uint count, ThreadSafeRandom rnd)
         {
+            ArgumentNullException.ThrowIfNull(list);
+            ArgumentNullException.ThrowIfNull(rnd);
+            if (count == 0)
+                return [];
+            if (list.Length == 0)
+                throw new ArgumentException("Cannot sample from an empty list.", nameof(list));
             return [
                 ..count.AsRange()
                 .Select(_ => list[rnd.Next(0, list.Length)])
@@ -234,21 +251,38 @@ namespace BrightData
         /// </summary>
         /// <param name="count">Upper bound</param>
         /// <returns></returns>
-        public static IEnumerable<uint> AsRange(this uint count) => Enumerable.Range(0, (int)count).Select(i => (uint)i);
+        public static IEnumerable<uint> AsRange(this uint count)
+        {
+            if (count > int.MaxValue)
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Count must not exceed int.MaxValue.");
+            return Enumerable.Range(0, (int)count).Select(i => (uint)i);
+        }
 
         /// <summary>
         /// Generates a range of positive integers
         /// </summary>
         /// <param name="count">Upper bound</param>
         /// <returns></returns>
-        public static IEnumerable<uint> AsRange(this int count) => Enumerable.Range(0, count).Select(i => (uint)i);
+        public static IEnumerable<uint> AsRange(this int count)
+        {
+            if (count < 0)
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Count must not be negative.");
+            return Enumerable.Range(0, count).Select(i => (uint)i);
+        }
 
         /// <summary>
         /// Generates a range of positive integers
         /// </summary>
         /// <param name="range"></param>
         /// <returns></returns>
-        public static IEnumerable<uint> AsRange(this Range range) => Enumerable.Range(range.Start.Value, (range.End.Value - range.Start.Value)).Select(i => (uint)i);
+        public static IEnumerable<uint> AsRange(this Range range)
+        {
+            if (range.Start.IsFromEnd || range.End.IsFromEnd)
+                throw new ArgumentException("Range must be bounded from the start (not open-ended or from the end).", nameof(range));
+            if (range.Start.Value < 0 || range.End.Value < range.Start.Value)
+                throw new ArgumentOutOfRangeException(nameof(range), range, "Range must have a non-negative start and an end greater than or equal to the start.");
+            return Enumerable.Range(range.Start.Value, range.End.Value - range.Start.Value).Select(i => (uint)i);
+        }
 
         /// <summary>
         /// Generates a range of positive integers
@@ -256,7 +290,14 @@ namespace BrightData
         /// <param name="count"></param>
         /// <param name="start"></param>
         /// <returns></returns>
-        public static IEnumerable<uint> AsRange(this uint count, uint start) => Enumerable.Range((int)start, (int)count).Select(i => (uint)i);
+        public static IEnumerable<uint> AsRange(this uint count, uint start)
+        {
+            // ulong arithmetic: the end point (start + count - 1) must fit within int.MaxValue
+            // (and the count itself must be expressible as an int for Enumerable.Range).
+            if (count > int.MaxValue || start > int.MaxValue || (ulong)start + count > (ulong)int.MaxValue + 1)
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Range must fit within int.MaxValue.");
+            return Enumerable.Range((int)start, (int)count).Select(i => (uint)i);
+        }
 
         /// <summary>
         /// Generates a range of positive integers
@@ -264,7 +305,14 @@ namespace BrightData
         /// <param name="count"></param>
         /// <param name="start"></param>
         /// <returns></returns>
-        public static IEnumerable<uint> AsRange(this int count, int start) => Enumerable.Range(start, count).Select(i => (uint)i);
+        public static IEnumerable<uint> AsRange(this int count, int start)
+        {
+            // Long arithmetic: 'int.MaxValue - start + 1' overflows to int.MinValue when start is 0,
+            // which would wrongly reject every valid count.
+            if (count < 0 || start < 0 || (long)start + count > (long)int.MaxValue + 1)
+                throw new ArgumentOutOfRangeException(nameof(count), count, "Range must have non-negative count and start and fit within int.MaxValue.");
+            return Enumerable.Range(start, count).Select(i => (uint)i);
+        }
 
         /// <summary>
         /// Aggregates a list of floats
@@ -279,7 +327,9 @@ namespace BrightData
                 AggregationType.Average => data.Average(),
                 AggregationType.Max => data.Max(),
                 AggregationType.Min => data.Min(),
-                _ => throw new NotImplementedException()
+                // All defined AggregationType values are handled above; this arm is reachable only for
+                // an invalid cast (e.g. (AggregationType)99) and reports the offending value.
+                _ => throw new ArgumentOutOfRangeException(nameof(operation), operation, $"Unsupported aggregation type: {operation}")
             };
         }
 
@@ -417,10 +467,14 @@ namespace BrightData
         /// <exception cref="Exception"></exception>
         public static T[] ReadArray<T>(this Stream stream, uint size) where T: struct
         {
-            var ret       = new T[size];
-            var bytesRead = stream.Read(MemoryMarshal.AsBytes(ret.AsSpan()));
-            if (bytesRead != Unsafe.SizeOf<T>() * size)
-                throw new ArgumentException("Unexpected end of file", nameof(stream));
+            ArgumentNullException.ThrowIfNull(stream);
+            var ret = new T[size];
+            try {
+                stream.ReadExactly(MemoryMarshal.AsBytes(ret.AsSpan()));
+            }
+            catch (EndOfStreamException ex) {
+                throw new ArgumentException("Unexpected end of file", nameof(stream), ex);
+            }
             return ret;
         }
 
@@ -434,25 +488,48 @@ namespace BrightData
         /// <exception cref="Exception"></exception>
         public static T[] ReadArray<T>(this Stream stream, int size) where T: struct
         {
+            if (size < 0)
+                throw new ArgumentOutOfRangeException(nameof(size), size, "Size must not be negative.");
             return ReadArray<T>(stream, (uint)size);
         }
 
         /// <summary>
-        /// Finds all possible permutations of sub items from the array, including the array itself
+        /// Combines each contiguous block of items with each item that follows it: for every start
+        /// position and block length, the block is yielded with each subsequent item appended. For
+        /// example [1, 2, 3] yields [1, 2], [1, 3], [1, 2, 3] and [2, 3]; a single-element array
+        /// yields that element, and the full array is among the results for longer arrays.
         /// </summary>
+        /// <remarks>
+        /// The result count is (n+1)n(n-1)/6 for an n-element array (n >= 2) - cubic growth: 10
+        /// results for a 4-element array, 364 for 13, ~166 million for 1000. Pass
+        /// <paramref name="maxResults"/> to cap enumeration for large inputs.
+        /// </remarks>
         /// <typeparam name="T"></typeparam>
-        /// <param name="items">Array to permute</param>
-        public static IEnumerable<ImmutableList<T>> FindPermutations<T>(this T[] items)
+        /// <param name="items">Array to combine blocks from</param>
+        /// <param name="maxResults">Optional upper bound on the number of results yielded; enumeration stops once the bound is reached. Null for no limit; must not be negative.</param>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown when <paramref name="maxResults"/> is negative (on first enumeration, as this is an iterator method)</exception>
+        public static IEnumerable<ImmutableList<T>> FindPermutations<T>(this T[] items, int? maxResults = null)
         {
-            if (items.Length == 1)
-                yield return ImmutableList<T>.Empty.Add(items[0]);
-            else {
+            ArgumentNullException.ThrowIfNull(items);
+            if (maxResults is < 0)
+                throw new ArgumentOutOfRangeException(nameof(maxResults), maxResults, "Max results must not be negative.");
+            var max = maxResults ?? int.MaxValue;
+            var count = 0;
+
+            if (items.Length == 1) {
+                if (count < max)
+                    yield return ImmutableList<T>.Empty.Add(items[0]);
+            } else {
+                // For each contiguous block [pos, pos+size), append each item that follows the block
                 for (var pos = 0; pos < items.Length - 1; pos++) {
                     for (var size = 1; size < items.Length; size++) {
                         var prefixIndices = size.AsRange(pos).Where(i => i < items.Length);
                         var prefix = new Lazy<ImmutableList<T>>(() => [.. prefixIndices.Select(i => items[i])]);
                         for (var i = pos + size; i < items.Length; i++) {
+                            if (count >= max)
+                                yield break;
                             yield return prefix.Value.Add(items[i]);
+                            ++count;
                         }
                     }
                 }
@@ -498,7 +575,7 @@ namespace BrightData
                     var totalRead = 0;
                     while (totalRead < count) {
                         var remaining = count - totalRead;
-                        var actualBufferSize = Math.Min(temp.Length, (int)remaining);
+                        var actualBufferSize = Math.Min(temp.Length, remaining > int.MaxValue ? int.MaxValue : (int)remaining);
                         var ptr = temp.AsSpan()[..actualBufferSize];
                         stream.ReadExactly(MemoryMarshal.AsBytes(ptr));
                         for (var i = 0; i < actualBufferSize; i++)
@@ -713,7 +790,9 @@ namespace BrightData
                 buffer.GetSpan(1)[0] = item;
                 buffer.Advance(1);
             }
-            return buffer.WrittenMemory;
+            // Copy before disposal: WrittenMemory is backed by pooled arrays that
+            // are returned to the pool when the writer is disposed.
+            return new Memory<T>(buffer.WrittenSpan.ToArray());
         }
 
         /// <summary>
@@ -732,7 +811,9 @@ namespace BrightData
                     break;
                 ret[index++] = item;
             }
-            return ret;
+            // Take semantics: when the enumerable yields fewer items than requested, return just
+            // the items produced rather than a full-length array padded with default values.
+            return index == ret.Length ? ret : ret[..index];
         }
 
 

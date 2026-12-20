@@ -18,7 +18,7 @@ namespace BrightData
         /// <summary>
         /// The index of the type within a broader context
         /// </summary>
-        public uint Index { get; }
+        uint Index { get; }
     }
 
     /// <summary>
@@ -450,7 +450,7 @@ namespace BrightData
         /// </summary>
         /// <param name="ct"></param>
         /// <returns></returns>
-        public IAsyncEnumerator<GenericTableRow> GetAsyncEnumerator(CancellationToken ct = default) => EnumerateRows().GetAsyncEnumerator(ct);
+        IAsyncEnumerator<GenericTableRow> GetAsyncEnumerator(CancellationToken ct = default) => EnumerateRows().GetAsyncEnumerator(ct);
     }
 
     /// <summary>
@@ -461,7 +461,7 @@ namespace BrightData
         /// <summary>
         /// Unique id of the source
         /// </summary>
-        public Guid Id { get; }
+        Guid Id { get; }
 
         /// <summary>
         /// Writes data to the source
@@ -536,7 +536,7 @@ namespace BrightData
         /// <summary>
         /// Size of each block in the buffer
         /// </summary>
-        public uint[] BlockSizes { get; }
+        uint[] BlockSizes { get; }
 
         /// <summary>
         /// The type of data within the buffer
@@ -647,7 +647,7 @@ namespace BrightData
         /// <summary>
         /// Unique id
         /// </summary>
-        public Guid Id { get; }
+        Guid Id { get; }
 
         /// <summary>
         /// Writes all data to a stream
@@ -939,7 +939,7 @@ namespace BrightData
         /// <param name="buffers"></param>
         /// <param name="ct"></param>
         /// <returns></returns>
-        public Task AddRows(IReadOnlyList<IReadOnlyBufferWithMetaData> buffers, CancellationToken ct = default);
+        Task AddRows(IReadOnlyList<IReadOnlyBufferWithMetaData> buffers, CancellationToken ct = default);
 
         /// <summary>
         /// Writes the data table to a stream

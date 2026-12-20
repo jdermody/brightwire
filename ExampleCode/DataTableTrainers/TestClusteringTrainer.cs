@@ -72,7 +72,9 @@ namespace ExampleCode.DataTableTrainers
             var lap = context.LinearAlgebraProvider;
             var data = documents.Select(d => d.AsClassification(_stringTable)).ToArray();
             var data2 = data.Bm25Plus();
-            _vectors = data2.Select(d => d.Data.AsDense(_stringTable.Size + 1).Create(lap)).ToArray();
+            // AsDense takes an inclusive max index, so this produces vectors of size _stringTable.Size + 1,
+            // which must match the fixed size supplied to CreateRandomProjection below.
+            _vectors = data2.Select(d => d.Data.AsDense(_stringTable.Size).Create(lap)).ToArray();
             _documents = documents;
             var allGroups = new HashSet<string>(documents.SelectMany(d => d.Group));
             _groupCount = (uint) allGroups.Count;

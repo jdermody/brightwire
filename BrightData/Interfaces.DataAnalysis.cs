@@ -95,11 +95,11 @@
 
     internal interface ISimpleNumericAnalysis : IOperation
     {
-        public bool IsInteger { get; }
-        public uint NanCount { get; }
-        public uint InfinityCount { get; }
-        public double MinValue { get; }
-        public double MaxValue { get; }
-        public bool HasFiniteValues { get; }
+        bool IsInteger { get; }
+        uint NanCount { get; }
+        uint InfinityCount { get; }
+        double MinValue { get; }
+        double MaxValue { get; }
+        bool HasFiniteValues { get; }
     }
 }

@@ -83,7 +83,12 @@ namespace BrightData
             float[]? ret = null;
 
             foreach(var vector in vectors) {
-                ret ??= new float[length = vector.Length];
+                ArgumentNullException.ThrowIfNull(vector);
+                if (ret == null) {
+                    ret = new float[length = vector.Length];
+                } else if (vector.Length != length) {
+                    throw new ArgumentException("All vectors must have the same length.", nameof(vectors));
+                }
                 for (var i = 0; i < length; i++)
                     ret[i] += vector[i];
                 ++count;

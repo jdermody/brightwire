@@ -65,7 +65,16 @@ namespace BrightData.Types.Graph
         /// <returns></returns>
         public IEnumerable<(uint NeighbourIndex, W NeighbourWeight)> GetWeightedNeighbours(uint nodeIndex) => _nodes[nodeIndex].WeightedNeighbours;
 
-        /// <inheritdoc />
+        /// <summary>
+        /// Adds a neighbour to a node in this graph's own copy of the node data. ToReadOnly deep copies
+        /// the nodes (value types whose neighbour storage is inline), so this mutates only the read only
+        /// graph's private copy and never the mutable graph it was created from. Mutation is deliberately
+        /// not part of the read only interface - it belongs on IWeightedGraph.
+        /// </summary>
+        /// <param name="nodeIndex">Node index to add to</param>
+        /// <param name="neighbourIndex">Index of the neighbour node</param>
+        /// <param name="weight">Weight of the connection</param>
+        /// <returns>True if the neighbour was added</returns>
         public bool AddNeighbour(uint nodeIndex, uint neighbourIndex, W weight) => _nodes[nodeIndex].TryAddNeighbour(neighbourIndex, weight);
 
         /// <inheritdoc />

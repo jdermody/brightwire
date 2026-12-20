@@ -97,7 +97,7 @@ namespace BrightData
         /// <param name="data"></param>
         public static float GetMaxWeight<T>(this Span<WeightedIndexListWithLabel<T>> data)
         {
-            var max = float.MinValue;
+            var max = float.NegativeInfinity;
             foreach (ref var item in data) {
                 foreach (ref readonly var index in item.Data.AsSpan()) {
                     if (index.Weight > max)
@@ -146,7 +146,11 @@ namespace BrightData
         /// <returns></returns>
         public static WeightedIndexListWithLabel<T>[] Normalize<T>(this Span<WeightedIndexListWithLabel<T>> data)
         {
+            if (data.IsEmpty)
+                return [];
             var maxWeight = data.GetMaxWeight();
+            if (!float.IsFinite(maxWeight) || maxWeight <= 0f)
+                throw new InvalidOperationException("Cannot normalize data with no positive weights.");
             var ret = new WeightedIndexListWithLabel<T>[data.Length];
             var index = 0;
             foreach(ref var item in data) {
@@ -201,6 +205,10 @@ namespace BrightData
             // calculate tf-idf for each document
             foreach (var (label, weightedIndexList) in data) {
                 var totalWords = classificationSum[label];
+                if (!float.IsFinite(totalWords) || totalWords <= 0f) {
+                    ret[i++] = new(label, WeightedIndexList.Create(Array.Empty<WeightedIndexList.Item>()));
+                    continue;
+                }
                 var classificationIndex = new List<WeightedIndexList.Item>();
                 foreach (ref readonly var item in weightedIndexList.ReadOnlySpan) {
                     var index = item.Index;
@@ -228,25 +236,30 @@ namespace BrightData
             var ret = new WeightedIndexListWithLabel<T>[len];
 
             var (indexOccurrence, classificationSum) = FindIndexOccurrence(data);
-            if (classificationSum.Count > 0) {
-                var averageDocumentWeight = classificationSum.Average(doc => doc.Value);
-                var numDocs = (float)len;
+            if (classificationSum.Count == 0)
+                return [];
+            var averageDocumentWeight = classificationSum.Average(doc => doc.Value);
+            if (!float.IsFinite(averageDocumentWeight) || averageDocumentWeight <= 0f) {
+                // No usable weights: return one (empty) entry per document rather than
+                // dividing by zero or leaving the pre-allocated array uninitialized.
+                return [.. data.Select(d => new WeightedIndexListWithLabel<T>(d.Label, WeightedIndexList.Create(Array.Empty<WeightedIndexList.Item>())))];
+            }
+            var numDocs = (float)len;
 
-                // calculate bm25f score for each document
-                foreach (var (label, weightedIndexList) in data) {
-                    var documentWeight = classificationSum[label] / averageDocumentWeight;
-                    var classificationIndex = new List<WeightedIndexList.Item>();
-                    foreach (ref readonly var item in weightedIndexList.ReadOnlySpan) {
-                        var index = item.Index;
-                        var tf = (item.Weight * (k + 1)) / ((item.Weight + k) * (1 - b + (b * documentWeight)));
-                        var docsWithTerm = (float)indexOccurrence[index];
-                        var idf = MathF.Max(0f, MathF.Log((numDocs - docsWithTerm + 0.5f) / (0.5f + docsWithTerm)));
-                        var score = tf * idf + d;
-                        classificationIndex.Add(new WeightedIndexList.Item(index, score));
-                    }
-
-                    ret[i++] = new(label, WeightedIndexList.Create(classificationIndex.ToArray()));
+            // calculate bm25f score for each document
+            foreach (var (label, weightedIndexList) in data) {
+                var documentWeight = classificationSum[label] / averageDocumentWeight;
+                var classificationIndex = new List<WeightedIndexList.Item>();
+                foreach (ref readonly var item in weightedIndexList.ReadOnlySpan) {
+                    var index = item.Index;
+                    var tf = (item.Weight * (k + 1)) / ((item.Weight + k) * (1 - b + (b * documentWeight)));
+                    var docsWithTerm = (float)indexOccurrence[index];
+                    var idf = MathF.Max(0f, MathF.Log((numDocs - docsWithTerm + 0.5f) / (0.5f + docsWithTerm)));
+                    var score = tf * idf + d;
+                    classificationIndex.Add(new WeightedIndexList.Item(index, score));
                 }
+
+                ret[i++] = new(label, WeightedIndexList.Create(classificationIndex.ToArray()));
             }
 
             return ret;

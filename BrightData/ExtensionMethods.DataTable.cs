@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -70,49 +71,30 @@ namespace BrightData
         /// <returns></returns>
         public static BrightDataType GetBrightDataType(this Type dataType)
         {
+            // Switch on the type code first: primitives cover the vast majority of calls and the
+            // compiler can dispatch the switch directly instead of a linear chain of comparisons.
             var typeCode = Type.GetTypeCode(dataType);
-            if (typeCode == TypeCode.Boolean)
-                return BrightDataType.Boolean;
+            if (typeCode != TypeCode.Object) {
+                return typeCode switch {
+                    TypeCode.Boolean  => BrightDataType.Boolean,
+                    TypeCode.SByte    => BrightDataType.SByte,
+                    TypeCode.Byte     => BrightDataType.Byte,
+                    TypeCode.Int16    => BrightDataType.Short,
+                    TypeCode.UInt16   => BrightDataType.UShort,
+                    TypeCode.Int32    => BrightDataType.Int,
+                    TypeCode.UInt32   => BrightDataType.UInt,
+                    TypeCode.Int64    => BrightDataType.Long,
+                    TypeCode.UInt64   => BrightDataType.ULong,
+                    TypeCode.Single   => BrightDataType.Float,
+                    TypeCode.Double   => BrightDataType.Double,
+                    TypeCode.Decimal  => BrightDataType.Decimal,
+                    TypeCode.DateTime => BrightDataType.Date,
+                    TypeCode.String   => BrightDataType.String,
+                    _                 => BrightDataType.Unknown
+                };
+            }
 
-            if (typeCode == TypeCode.SByte)
-                return BrightDataType.SByte;
-
-            if (typeCode == TypeCode.DateTime)
-                return BrightDataType.Date;
-
-            if (typeCode == TypeCode.Double)
-                return BrightDataType.Double;
-
-            if (typeCode == TypeCode.Decimal)
-                return BrightDataType.Decimal;
-
-            if (typeCode == TypeCode.Single)
-                return BrightDataType.Float;
-
-            if (typeCode == TypeCode.Int16)
-                return BrightDataType.Short;
-
-            if (typeCode == TypeCode.Int32)
-                return BrightDataType.Int;
-
-            if (typeCode == TypeCode.Int64)
-                return BrightDataType.Long;
-
-            if (typeCode == TypeCode.Byte)
-                return BrightDataType.Byte;
-
-            if (typeCode == TypeCode.UInt16)
-                return BrightDataType.UShort;
-
-            if (typeCode == TypeCode.UInt32)
-                return BrightDataType.UInt;
-
-            if (typeCode == TypeCode.UInt64)
-                return BrightDataType.ULong;
-
-            if (typeCode == TypeCode.String)
-                return BrightDataType.String;
-
+            // Types without a dedicated TypeCode - all are reference comparisons against canonical types
             if (dataType == typeof(DateOnly))
                 return BrightDataType.DateOnly;
 
@@ -426,11 +408,17 @@ namespace BrightData
             await foreach (var blockData in vectoriser.Vectorise(featureColumns)) {
                 var blockMemory = new Memory2D<float>(blockData);
                 var len = blockMemory.Height;
+                // Batch-fetch the labels for this block: GetItems groups indices by block, so the
+                // cost is proportional to the blocks touched instead of re-scanning BlockSizes for
+                // every row (the row-at-a-time access made the whole method quadratic).
+                string[]? labels = targetColumn is null
+                    ? null
+                    : await targetColumn.GetItems(((uint)len).AsRange(rowIndex).ToArray());
                 for (uint i = 0; i < len; i++) {
                     var memory = blockMemory.Span.GetRowSpan((int)i).ToArray();
                     var label = targetColumn is null 
                         ? null 
-                        : await targetColumn.GetItem(rowIndex + i);  // row-indexed access
+                        : labels![i];  // batch-fetched per block above
                     yield return (new ReadOnlyTensorSegment<float>(memory), label);
                 }
                 rowIndex += (uint)len;
@@ -480,13 +468,21 @@ namespace BrightData
         /// <returns></returns>
         public static async IAsyncEnumerable<(IDataTable Training, IDataTable Validation)> Fold(this IDataTable table, int k, bool shuffle = true)
         {
+            ArgumentOutOfRangeException.ThrowIfLessThan(k, 1);
             var context = table.Context;
             var input = table.RowCount.AsRange();
             if (shuffle)
                 input = input.Shuffle(table.Context.Random);
             var rowIndices = input.ToList();
-            var foldSize = rowIndices.Count / k;
-            var folds = Enumerable.Range(0, k).Select(i => rowIndices.Skip(i * foldSize).Take(foldSize).ToArray()).ToList();
+            // Round-robin distribution in a single pass: contiguous chunks of RowCount / k silently
+            // dropped the RowCount % k remainder rows from validation entirely. Every row now lands
+            // in exactly one fold and fold sizes differ by at most one.
+            var foldLists = new List<uint>[k];
+            for (var i = 0; i < k; i++)
+                foldLists[i] = [];
+            for (var pos = 0; pos < rowIndices.Count; pos++)
+                foldLists[pos % k].Add(rowIndices[pos]);
+            var folds = foldLists.Select(static f => f.ToArray()).ToArray();
 
             for (var i = 0; i < k; i++) {
                 var i1 = i;
@@ -569,21 +565,29 @@ namespace BrightData
             var vectoriser = await GetVectoriser(columns, false);
             var size = (int)vectoriser.OutputSize;
             var matrix = dataTable.Context.CreateReadOnlyMatrix(vectoriser.OutputSize, dataTable.RowCount, 0f);
+            // The matrix is column-major, so sample s occupies matrix column s (one contiguous slice
+            // of size floats) - the layout consumers expect, e.g. matrix[feature, sample]. Vectorised
+            // blocks are contiguous row-major float[len, size] arrays whose rows are samples in order,
+            // so each block maps onto one contiguous region of the matrix span and is copied in a
+            // single pass instead of one pinned slice copy per vector.
             var rowIndex = 0;
-            await vectoriser.ForEachVector(columns, x => {
-                CopyToReadOnly(x, matrix.ReadOnlySpan.Slice(rowIndex, size));
-                rowIndex += size;
-            });
-            //TransposeInPlace(matrix);
+            await foreach (var blockData in vectoriser.Vectorise(columns)) {
+                CopyBlockToMatrix(blockData, matrix, rowIndex, size);
+                rowIndex += blockData.GetLength(0);
+            }
             return matrix;
         }
 
-        //static unsafe void TransposeInPlace(ReadOnlyMatrix matrix)
-        //{
-        //    fixed (float* ptr = matrix.ReadOnlySpan) {
-        //        new Span<float>(ptr, (int)matrix.Size).TransposeInPlace(matrix.RowCount, matrix.ColumnCount);
-        //    }
-        //}
+        static void CopyBlockToMatrix(float[,] block, ReadOnlyMatrix<float> matrix, int rowIndex, int size)
+        {
+            // float[,] is a single contiguous row-major array, so the whole block can be viewed as
+            // one flat span and copied onto its contiguous destination region in a single pass.
+            ref byte dataRef = ref MemoryMarshal.GetArrayDataReference((Array)block);
+            ref float flatRef = ref Unsafe.As<byte, float>(ref dataRef);
+            var blockFlat = MemoryMarshal.CreateReadOnlySpan(ref flatRef, block.Length);
+            var len = block.GetLength(0);
+            CopyToReadOnly(blockFlat, matrix.ReadOnlySpan.Slice(rowIndex * size, len * size));
+        }
 
         /// <summary>
         /// Copies from a span to a read only span
@@ -807,7 +811,17 @@ namespace BrightData
         /// <returns></returns>
         public static Task<GenericTableRow[]> Sample(this IDataTable table, uint sampleSize)
         {
-            var rows = table.RowCount.AsRange().Shuffle(table.Context.Random).Take((int)sampleSize).OrderBy(i => i).ToArray();
+            // Partial Fisher-Yates: only the first sampleSize positions are permuted, so the cost
+            // is O(sampleSize) instead of shuffling (and re-sorting) every row index up front.
+            var indices = table.RowCount.AsRange().ToArray();
+            var count = (int)Math.Min(sampleSize, (uint)indices.Length);
+            var rnd = table.Context.Random;
+            for (var i = 0; i < count; i++) {
+                var j = rnd.Next(i, indices.Length);
+                (indices[i], indices[j]) = (indices[j], indices[i]);
+            }
+            var rows = indices.AsSpan(0, count).ToArray();
+            Array.Sort(rows);
             return table.GetRows(rows);
         }
 
@@ -1772,11 +1786,17 @@ namespace BrightData
         public static async Task<MetaData[]> GetColumnAnalysis(this IDataTable dataTable, params uint[] columnIndices)
         {
             var columnMetaData = dataTable.ColumnMetaData;
-            if (!AllOrSpecifiedColumnIndices(dataTable, true, columnIndices).All(i => columnMetaData[i].Get(Consts.HasBeenAnalysed, false))) {
-                var operations = AllOrSpecifiedColumnIndices(dataTable, true, columnIndices).Select(i => columnMetaData[i].Analyse(false, dataTable.GetColumn(i))).ToArray();
+            // Materialise the index selections once instead of re-enumerating AllOrSpecifiedColumnIndices
+            // three times; the common "all columns" case now enumerates only once.
+            var specifiedIndices = AllOrSpecifiedColumnIndices(dataTable, false, columnIndices).ToArray();
+            var distinctIndices = columnIndices.Length == 0
+                ? specifiedIndices
+                : AllOrSpecifiedColumnIndices(dataTable, true, columnIndices).ToArray();
+            if (!distinctIndices.All(i => columnMetaData[i].Get(Consts.HasBeenAnalysed, false))) {
+                var operations = distinctIndices.Select(i => columnMetaData[i].Analyse(false, dataTable.GetColumn(i))).ToArray();
                 await operations.ExecuteAllAsOne();
             }
-            return [.. AllOrSpecifiedColumnIndices(dataTable, false, columnIndices).Select(x => columnMetaData[x])];
+            return [.. specifiedIndices.Select(x => columnMetaData[x])];
         }
 
         /// <summary>
@@ -1859,12 +1879,17 @@ namespace BrightData
         }
 
         /// <summary>
-        /// Returns the first few rows in the data table
+        /// Returns the first few rows in the data table (blocking wrapper over <see cref="Head"/> -
+        /// prefer Head when already inside async code)
         /// </summary>
         /// <param name="dataTable"></param>
         /// <param name="rowCount">Number of rows to return</param>
         /// <returns></returns>
-        public static GenericTableRow[] GetHead(this IDataTable dataTable, int rowCount = 5) => [.. dataTable.EnumerateRows().ToBlockingEnumerable().Take(rowCount)];
+        public static GenericTableRow[] GetHead(this IDataTable dataTable, int rowCount = 5)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(rowCount);
+            return Head(dataTable, (uint)rowCount).GetAwaiter().GetResult();
+        }
 
         /// <summary>
         /// Enumerates the rows in a data table

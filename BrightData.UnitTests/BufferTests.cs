@@ -801,7 +801,7 @@ namespace BrightData.UnitTests
 
         public void OnStartOperation(Guid operationId, string? msg = null) => ++StartCount;
 
-        public void OnOperationProgress(Guid operationId, float progressPercent) => MaxProgress = Math.Max(MaxProgress, progressPercent);
+        public void OnOperationProgress(Guid operationId, float progress) => MaxProgress = Math.Max(MaxProgress, progress);
 
         public void OnCompleteOperation(Guid operationId, bool wasCancelled) => ++CompleteCount;
 

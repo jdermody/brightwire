@@ -103,7 +103,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public T FindDistance(IReadOnlyTensor<T> other, DistanceMetric distance) => ReadOnlySegment.ReduceReadOnlySpans(other.ReadOnlySegment, (x, y) => x.FindDistance(y, distance));
 
         /// <inheritdoc />
-        public T DotProduct(ITensor<T> tensor) => ReadOnlySegment.ReduceReadOnlySpans(tensor.ReadOnlySegment, (x, y) => x.DotProduct(y));
+        public T DotProduct(IReadOnlyTensor<T> tensor) => ReadOnlySegment.ReduceReadOnlySpans(tensor.ReadOnlySegment, (x, y) => x.DotProduct(y));
 
         /// <inheritdoc />
         public TT Add(IReadOnlyTensor<T> other) => Create(ReadOnlySegment.ReduceReadOnlySpans(other.ReadOnlySegment, (x, y) => x.Add(y)));

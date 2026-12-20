@@ -4,6 +4,18 @@ namespace BrightData.DataFrame
 {
     public static class ExtensionMethods
     {
+        /// <summary>
+        /// Converts the data table to a Microsoft.Data.Analysis DataFrame
+        /// </summary>
+        /// <remarks>
+        /// Each column is materialised eagerly: the DataFrameColumn constructors consume the column
+        /// buffers through blocking enumeration, so the full table is held in memory twice (source
+        /// buffers plus DataFrame columns) for the duration of the conversion. Column types without
+        /// a DataFrame mapping (e.g. vectors, index lists, binary data) throw
+        /// <see cref="NotSupportedException"/>.
+        /// </remarks>
+        /// <param name="dataTable">Table to convert</param>
+        /// <returns>A DataFrame with one column per data table column</returns>
         public static Microsoft.Data.Analysis.DataFrame ToDataFrame(this IDataTable dataTable)
         {
             return new Microsoft.Data.Analysis.DataFrame(
@@ -32,6 +44,16 @@ namespace BrightData.DataFrame
             );
         }
 
+        /// <summary>
+        /// Creates a data table builder with one column per DataFrame column, ready for rows to be added
+        /// </summary>
+        /// <remarks>
+        /// The builder is returned unbuilt; call Build or BuildInMemory to materialise the table. Rows
+        /// are copied from the frame's row accessor one at a time.
+        /// </remarks>
+        /// <param name="dataFrame">Source frame</param>
+        /// <param name="context">Bright data context used to create the builder</param>
+        /// <returns>An unbuilt table builder mirroring the DataFrame's columns</returns>
         public static IBuildDataTables ToDataTableBuilder(this Microsoft.Data.Analysis.DataFrame dataFrame, BrightDataContext context)
         {
             var builder = context.CreateTableBuilder();

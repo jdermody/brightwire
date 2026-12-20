@@ -23,7 +23,7 @@ namespace BrightData
         {
             BrightDataType.BinaryData        => new FieldSpecification<BinaryData>(name, canRepeat),
             BrightDataType.Boolean           => new FieldSpecification<bool>(name, canRepeat),
-            BrightDataType.SByte             => new FieldSpecification<byte>(name, canRepeat),
+            BrightDataType.SByte             => new FieldSpecification<sbyte>(name, canRepeat),
             BrightDataType.Short             => new FieldSpecification<short>(name, canRepeat),
             BrightDataType.Int               => new FieldSpecification<int>(name, canRepeat),
             BrightDataType.Long              => new FieldSpecification<long>(name, canRepeat),

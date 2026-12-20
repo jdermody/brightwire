@@ -105,7 +105,7 @@ namespace BrightData.Types.Graph
         }
 
         /// <inheritdoc />
-        public List<(ET Data, uint Index)> GetEdges(uint fromNodeIndex, uint toNodeIndex)
+        public void ForEachEdge(uint fromNodeIndex, uint toNodeIndex, Action<(ET Data, uint Index)> callback)
         {
             if (fromNodeIndex >= Size)
                 throw new ArgumentOutOfRangeException(nameof(fromNodeIndex));
@@ -113,13 +113,11 @@ namespace BrightData.Types.Graph
                 throw new ArgumentOutOfRangeException(nameof(toNodeIndex));
 
             var index = 0U;
-            var ret = new List<(ET Data, uint Index)>();
             foreach (var edge in _edges.WrittenSpan) {
                 if (edge.FromNodeIndex == fromNodeIndex && edge.ToNodeIndex == toNodeIndex)
-                    ret.Add((edge.Data, index));
+                    callback((edge.Data, index));
                 ++index;
             }
-            return ret;
         }
 
         /// <inheritdoc />

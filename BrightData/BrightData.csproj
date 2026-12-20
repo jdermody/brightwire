@@ -92,10 +92,6 @@
       <PackagePath>\</PackagePath>
       <Pack>True</Pack>
     </None>
-    <None Update="readme.txt">
-      <Pack>True</Pack>
-      <PackagePath>\</PackagePath>
-    </None>
     <None Update="Types\FixedSizeSortedArray\FixedSizeSortedArrayTemplate.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>FixedSizeSortedArrayTemplate.cs</LastGenOutput>

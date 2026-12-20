@@ -162,6 +162,6 @@ namespace BrightData
         /// <param name="query">Query vector</param>
         /// <typeparam name="AT"></typeparam>
         /// <returns></returns>
-        public AT KnnSearch<AT>(ReadOnlySpan<T> query) where AT : IFixedSizeSortedArray<uint, T>, new();
+        AT KnnSearch<AT>(ReadOnlySpan<T> query) where AT : IFixedSizeSortedArray<uint, T>, new();
     }
 }

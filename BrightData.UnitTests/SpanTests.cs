@@ -61,5 +61,36 @@ namespace BrightData.UnitTests
             indices.Length.Should().Be(32);
             indices.Should().ContainInConsecutiveOrder(32.AsRange().Select(i => 31 - i));
         }
+
+        [Fact]
+        public void TransposeLargeMatrix_MatchesSerialResult()
+        {
+            // Large matrices take the parallel top-level split (>= Consts.MinimumSizeForParallel in
+            // either dimension); verify all three paths against a serial per-element transpose using
+            // the column-major convention the matrix types use.
+            VerifyTranspose((uint)(Consts.MinimumSizeForParallel + 100), 37);   // row-parallel path
+            VerifyTranspose(7, (uint)(Consts.MinimumSizeForParallel + 100));    // column-parallel path
+            VerifyTranspose(64, 64);                                            // serial path
+
+            static void VerifyTranspose(uint rows, uint columns)
+            {
+                var data = new float[(int)(rows * columns)];
+                for (var i = 0; i < data.Length; i++)
+                    data[i] = i;
+
+                var (transposed, outRows, outColumns) = data.AsReadOnly().Transpose(rows, columns);
+                using var owner = transposed;
+                outRows.Should().Be(columns);
+                outColumns.Should().Be(rows);
+
+                // Column-major: output[c * columns + r] == input[r * rows + c]
+                var expected = new float[data.Length];
+                for (uint c = 0; c < rows; c++)
+                    for (uint r = 0; r < columns; r++)
+                        expected[c * columns + r] = data[r * rows + c];
+
+                transposed.Span.SequenceEqual(expected).Should().BeTrue($"{rows}x{columns} transpose mismatch");
+            }
+        }
     }
 }

@@ -10,19 +10,19 @@ namespace BrightData
         /// <summary>
         /// The type of data within the dimension
         /// </summary>
-        public BrightDataType DataType { get; }
+        BrightDataType DataType { get; }
 
         /// <summary>
         /// A buffer to access the dimension
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <returns></returns>
-        public IReadOnlyBuffer<T> GetBuffer<T>() where T: notnull;
+        IReadOnlyBuffer<T> GetBuffer<T>() where T: notnull;
 
         /// <summary>
         /// Optional data type specification
         /// </summary>
-        public IDataTypeSpecification? Specification { get; }
+        IDataTypeSpecification? Specification { get; }
     }
 
     /// <summary>

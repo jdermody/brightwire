@@ -26,9 +26,9 @@ namespace BrightData.Helper
         }
 
         /// <inheritdoc />
-        public void OnOperationProgress(Guid operationId, float progressPercent)
+        public void OnOperationProgress(Guid operationId, float progress)
         {
-            WriteProgress(progressPercent, ref _progress, _stopWatch);
+            WriteProgress(progress, ref _progress, _stopWatch);
         }
 
         /// <inheritdoc />

@@ -388,8 +388,8 @@ namespace BrightData
         /// Called when the operation has progressed
         /// </summary>
         /// <param name="operationId">Unique id for this operation</param>
-        /// <param name="progressPercent">Progress percentage (between 0 and 1)</param>
-        void OnOperationProgress(Guid operationId, float progressPercent);
+        /// <param name="progress">Progress (between 0 and 1)</param>
+        void OnOperationProgress(Guid operationId, float progress);
 
         /// <summary>
         /// Called when the operation has completed
@@ -408,6 +408,16 @@ namespace BrightData
     /// <summary>
     /// Reference counter
     /// </summary>
+    /// <remarks>
+    /// Reference counting governs the lifetime of shared data. Every <see cref="AddRef"/> should be
+    /// balanced by a matching <see cref="Release"/>; once the count falls to zero the underlying data
+    /// may be freed and <see cref="IsValid"/> returns false.
+    /// Implementations that also expose <see cref="IDisposable"/> treat <see cref="IDisposable.Dispose"/>
+    /// as releasing the reference(s) the instance holds - for the common single-reference case this is
+    /// equivalent to one <see cref="Release"/> call. Release any given reference exactly once: either
+    /// dispose the owner (e.g. via a <c>using</c> statement) or call <see cref="Release"/> directly,
+    /// but not both, so the count is not over-decremented.
+    /// </remarks>
     public interface ICountReferences
     {
         /// <summary>
@@ -669,6 +679,6 @@ namespace BrightData
         /// </summary>
         /// <param name="offsetAndSize"></param>
         /// <returns></returns>
-        public ByteDataBlock GetDataSpan(OffsetAndSize offsetAndSize) => GetDataSpan(offsetAndSize.StartOffset, offsetAndSize.Size);
+        ByteDataBlock GetDataSpan(OffsetAndSize offsetAndSize) => GetDataSpan(offsetAndSize.StartOffset, offsetAndSize.Size);
     }
 }

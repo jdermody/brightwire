@@ -366,7 +366,7 @@ namespace BrightData
         /// </summary>
         /// <param name="tensor">Other tensor</param>
         /// <returns></returns>
-        T DotProduct(ITensor<T> tensor);
+        T DotProduct(IReadOnlyTensor<T> tensor);
 
         /// <summary>
         /// Enumerates the values in the tensor
@@ -1752,7 +1752,10 @@ namespace BrightData
         /// </summary>
         /// <param name="predicted"></param>
         /// <param name="expected"></param>
-        /// <returns></returns>
+        /// <returns>
+        /// The gradient segment. The returned segment is reference counted and disposable - the caller
+        /// owns it and must dispose of it when it is no longer needed.
+        /// </returns>
         IReadOnlyNumericSegment<T> Gradient(IReadOnlyNumericSegment<T> predicted, IReadOnlyNumericSegment<T> expected);
     }
 

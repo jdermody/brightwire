@@ -90,6 +90,21 @@ namespace BrightData
             public void Invoke(int i) => action(segment[i], (uint)i);
         }
 
+        // Transposes one source row of a large matrix (a source row becomes a destination column;
+        // the destination region is disjoint from every other row's region)
+        readonly unsafe struct TransposeRowAction<T>(T* from, T* to, uint rows, uint columns) : IAction
+            where T : unmanaged
+        {
+            public void Invoke(int i) => CacheTranspose(from, rows, columns, (uint)i, (uint)(i + 1), 0, columns, to);
+        }
+
+        // Transposes one source column of a large matrix (a source column becomes a destination row)
+        readonly unsafe struct TransposeColumnAction<T>(T* from, T* to, uint rows, uint columns) : IAction
+            where T : unmanaged
+        {
+            public void Invoke(int i) => CacheTranspose(from, rows, columns, 0, rows, (uint)i, (uint)(i + 1), to);
+        }
+
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         static MemoryOwner<T> Allocate<T>(int size, bool clear) => MemoryOwner<T>.Allocate(size, clear ? AllocationMode.Clear : AllocationMode.Default);
 
@@ -1684,7 +1699,16 @@ namespace BrightData
             var ret = Allocate<T>(columnCount * rowCount, false);
             fixed (T* matrixPtr = matrix)
             fixed (T* retPtr = ret.Span) {
-                CacheTranspose(matrixPtr, rowCount, columnCount, 0, rowCount, 0, columnCount, retPtr);
+                // The recursion splits the source domain into disjoint blocks whose transposed
+                // destinations are also disjoint, so top-level blocks can be processed on separate
+                // threads once the matrix is large enough to amortise the task overhead.
+                if (rowCount >= Consts.MinimumSizeForParallel) {
+                    ParallelHelper.For(0, (int)rowCount, new TransposeRowAction<T>(matrixPtr, retPtr, rowCount, columnCount));
+                } else if (columnCount >= Consts.MinimumSizeForParallel) {
+                    ParallelHelper.For(0, (int)columnCount, new TransposeColumnAction<T>(matrixPtr, retPtr, rowCount, columnCount));
+                } else {
+                    CacheTranspose(matrixPtr, rowCount, columnCount, 0, rowCount, 0, columnCount, retPtr);
+                }
             }
 
             return (ret, columnCount, rowCount);
@@ -1803,14 +1827,16 @@ namespace BrightData
         {
             var index = span.BinarySearch(comparator);
             if (index >= 0) {
-                int first = index, last = index+1;
+                // Mirror MultiBinarySearchSpan: 'last' is an exclusive upper bound that is validated
+                // against span[last] as it advances, so only matching elements are ever included.
+                int first = index, last = index + 1;
                 while (first >= 1 && comparator.CompareTo(span[first - 1]) == 0)
                     --first;
-                while (last >= 0 && last < span.Length - 1 && comparator.CompareTo(span[last + 1]) == 0)
+                while (last < span.Length && comparator.CompareTo(span[last]) == 0)
                     ++last;
+                var ret = new uint[last - first];
                 var ind = 0;
-                var ret = new uint[last - first + 1];
-                for (var i = first; i <= last; i++)
+                for (var i = first; i < last; i++)
                     ret[ind++] = (uint)i;
                 return ret;
             }

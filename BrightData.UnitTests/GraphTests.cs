@@ -343,9 +343,13 @@ namespace BrightData.UnitTests
             graph.GetOutDegree(0).Should().Be(2);
             graph.GetInDegree(1).Should().Be(1);
 
-            var edge = graph.GetEdges(0, 1).Single();
-            edge.Data.Should().Be('a');
-            edge.Index.Should().Be(0);
+            var edgeCount = 0;
+            graph.ForEachEdge(0, 1, edge => {
+                edge.Data.Should().Be('a');
+                edge.Index.Should().Be(0);
+                edgeCount++;
+            });
+            edgeCount.Should().Be(1);
 
             graph.Clear();
             graph.Size.Should().Be(0);
@@ -370,12 +374,12 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public void MultiDirectedGraph_GetEdges_OutOfRangeThrows()
+        public void MultiDirectedGraph_ForEachEdge_OutOfRangeThrows()
         {
             using var graph = new MultiDirectedGraph<int, char>();
             graph.Add(10);
             graph.Add(20);
-            Action a = () => graph.GetEdges(5, 0);
+            Action a = () => graph.ForEachEdge(5, 0, _ => { });
             a.Should().Throw<ArgumentOutOfRangeException>();
         }
 
@@ -469,9 +473,12 @@ namespace BrightData.UnitTests
             graph.Add(20);
             graph.AddEdge(0, 1).Should().BeTrue();
 
-            var edges = graph.GetEdges(0, 1);
-            edges.Should().HaveCount(1);
-            edges.Single().Data.Should().Be(default(char));
+            var edgeCount = 0;
+            graph.ForEachEdge(0, 1, edge => {
+                edge.Data.Should().Be(default(char));
+                edgeCount++;
+            });
+            edgeCount.Should().Be(1);
         }
 
         [Fact]
@@ -875,6 +882,9 @@ namespace BrightData.UnitTests
 
             readOnly.AddNeighbour(0, 1, 0.5f).Should().BeTrue();
             readOnly.GetNeighbours(0).ToArray().Should().Contain(1);
+            // ToReadOnly deep copies the nodes, so adding a neighbour to the read only graph must not
+            // affect the mutable graph it was created from
+            graph.GetNeighbours(0).ToArray().Should().NotContain(1);
         }
 
         [Fact]

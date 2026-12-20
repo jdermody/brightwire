@@ -477,7 +477,8 @@
         </member>
         <member name="P:BrightData.BrightDataContext.LinearAlgebraProviderFactory">
             <summary>
-            Linear algebra provider factory
+            Linear algebra provider factory.
+            Changing this after the provider has been created has no effect on the current provider.
             </summary>
         </member>
         <member name="M:BrightData.BrightDataContext.CreateTempDataBlockProvider">
@@ -545,7 +546,7 @@
             <summary>
             Resets the random seed
             </summary>
-            <param name="seed"></param>
+            <param name="seed">New seed value (or null for a randomly initialized seed)</param>
         </member>
         <member name="P:BrightData.BrightDataContext.UserNotifications">
             <summary>
@@ -3714,12 +3715,22 @@
             <returns></returns>
             <exception cref="T:System.Exception"></exception>
         </member>
-        <member name="M:BrightData.ExtensionMethods.FindPermutations``1(``0[])">
+        <member name="M:BrightData.ExtensionMethods.FindPermutations``1(``0[],System.Nullable{System.Int32})">
             <summary>
-            Finds all possible permutations of sub items from the array, including the array itself
+            Combines each contiguous block of items with each item that follows it: for every start
+            position and block length, the block is yielded with each subsequent item appended. For
+            example [1, 2, 3] yields [1, 2], [1, 3], [1, 2, 3] and [2, 3]; a single-element array
+            yields that element, and the full array is among the results for longer arrays.
             </summary>
+            <remarks>
+            The result count is (n+1)n(n-1)/6 for an n-element array (n >= 2) - cubic growth: 10
+            results for a 4-element array, 364 for 13, ~166 million for 1000. Pass
+            <paramref name="maxResults"/> to cap enumeration for large inputs.
+            </remarks>
             <typeparam name="T"></typeparam>
-            <param name="items">Array to permute</param>
+            <param name="items">Array to combine blocks from</param>
+            <param name="maxResults">Optional upper bound on the number of results yielded; enumeration stops once the bound is reached. Null for no limit; must not be negative.</param>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown when <paramref name="maxResults"/> is negative (on first enumeration, as this is an iterator method)</exception>
         </member>
         <member name="M:BrightData.ExtensionMethods.FindAllPairs``1(``0[])">
             <summary>
@@ -4803,7 +4814,8 @@
         </member>
         <member name="M:BrightData.ExtensionMethods.GetHead(BrightData.IDataTable,System.Int32)">
             <summary>
-            Returns the first few rows in the data table
+            Returns the first few rows in the data table (blocking wrapper over <see cref="M:BrightData.ExtensionMethods.Head(BrightData.IDataTable,System.UInt32)"/> -
+            prefer Head when already inside async code)
             </summary>
             <param name="dataTable"></param>
             <param name="rowCount">Number of rows to return</param>
@@ -8959,7 +8971,7 @@
             Called when the operation has progressed
             </summary>
             <param name="operationId">Unique id for this operation</param>
-            <param name="progressPercent">Progress percentage (between 0 and 1)</param>
+            <param name="progress">Progress (between 0 and 1)</param>
         </member>
         <member name="M:BrightData.INotifyOperationProgress.OnCompleteOperation(System.Guid,System.Boolean)">
             <summary>
@@ -8978,6 +8990,16 @@
             <summary>
             Reference counter
             </summary>
+            <remarks>
+            Reference counting governs the lifetime of shared data. Every <see cref="M:BrightData.ICountReferences.AddRef"/> should be
+            balanced by a matching <see cref="M:BrightData.ICountReferences.Release"/>; once the count falls to zero the underlying data
+            may be freed and <see cref="P:BrightData.ICountReferences.IsValid"/> returns false.
+            Implementations that also expose <see cref="T:System.IDisposable"/> treat <see cref="M:System.IDisposable.Dispose"/>
+            as releasing the reference(s) the instance holds - for the common single-reference case this is
+            equivalent to one <see cref="M:BrightData.ICountReferences.Release"/> call. Release any given reference exactly once: either
+            dispose the owner (e.g. via a <c>using</c> statement) or call <see cref="M:BrightData.ICountReferences.Release"/> directly,
+            but not both, so the count is not over-decremented.
+            </remarks>
         </member>
         <member name="M:BrightData.ICountReferences.AddRef">
             <summary>
@@ -10459,13 +10481,13 @@
             A directed graph that allows multiple edges between nodes
             </summary>
         </member>
-        <member name="M:BrightData.IReadOnlyMultiDirectedGraph`2.GetEdges(System.UInt32,System.UInt32)">
+        <member name="M:BrightData.IReadOnlyMultiDirectedGraph`2.ForEachEdge(System.UInt32,System.UInt32,System.Action{System.ValueTuple{`1,System.UInt32}})">
             <summary>
-            Return the edges between two nodes
+            Invokes the callback for each edge between two nodes, in insertion order, without allocating
             </summary>
             <param name="fromNodeIndex"></param>
             <param name="toNodeIndex"></param>
-            <returns></returns>
+            <param name="callback">Receives the edge data and the index of the edge within the graph</param>
         </member>
         <member name="T:BrightData.IMutableGraph`1">
             <summary>
@@ -10595,15 +10617,6 @@
             <param name="nodeIndex"></param>
             <returns></returns>
         </member>
-        <member name="M:BrightData.IReadOnlyWeightedGraph`2.AddNeighbour(System.UInt32,System.UInt32,`1)">
-            <summary>
-            Adds a new neighbour to a node
-            </summary>
-            <param name="toNodeIndex">Node index to add to</param>
-            <param name="neighbourIndex">Index of the neighbour node</param>
-            <param name="weight">Weight of the connection</param>
-            <returns></returns>
-        </member>
         <member name="T:BrightData.IWeightedGraph`2">
             <summary>
             A graph with weighted connections that can be dynamically extended
@@ -10623,6 +10636,15 @@
             </summary>
             <param name="value"></param>
             <param name="neighbours"></param>
+        </member>
+        <member name="M:BrightData.IWeightedGraph`2.AddNeighbour(System.UInt32,System.UInt32,`1)">
+            <summary>
+            Adds a new neighbour to a node
+            </summary>
+            <param name="toNodeIndex">Node index to add to</param>
+            <param name="neighbourIndex">Index of the neighbour node</param>
+            <param name="weight">Weight of the connection</param>
+            <returns>True if the neighbour was added</returns>
         </member>
         <member name="T:BrightData.IHaveLinearAlgebraProvider`1">
             <summary>
@@ -10965,7 +10987,7 @@
             <param name="distance"></param>
             <returns></returns>
         </member>
-        <member name="M:BrightData.IReadOnlyTensor`1.DotProduct(BrightData.ITensor{`0})">
+        <member name="M:BrightData.IReadOnlyTensor`1.DotProduct(BrightData.IReadOnlyTensor{`0})">
             <summary>
             Computes the dot product of this tensor with another tensor (of same length)
             </summary>
@@ -12323,7 +12345,10 @@
             </summary>
             <param name="predicted"></param>
             <param name="expected"></param>
-            <returns></returns>
+            <returns>
+            The gradient segment. The returned segment is reference counted and disposable - the caller
+            owns it and must dispose of it when it is no longer needed.
+            </returns>
         </member>
         <member name="T:BrightData.VectorStorageType">
             <summary>
@@ -14464,7 +14489,7 @@
         <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.PointwiseDivideInPlace(BrightData.ITensor{`0})">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.DotProduct(BrightData.ITensor{`0})">
+        <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.DotProduct(BrightData.IReadOnlyTensor{`0})">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.Sqrt">
@@ -14985,7 +15010,7 @@
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.FindDistance(BrightData.IReadOnlyTensor{`0},BrightData.DistanceMetric)">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.DotProduct(BrightData.ITensor{`0})">
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.DotProduct(BrightData.IReadOnlyTensor{`0})">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Add(BrightData.IReadOnlyTensor{`0})">
@@ -24126,7 +24151,7 @@
         <member name="M:BrightData.Types.Graph.MultiDirectedGraph`2.Clear">
             <inheritdoc />
         </member>
-        <member name="M:BrightData.Types.Graph.MultiDirectedGraph`2.GetEdges(System.UInt32,System.UInt32)">
+        <member name="M:BrightData.Types.Graph.MultiDirectedGraph`2.ForEachEdge(System.UInt32,System.UInt32,System.Action{System.ValueTuple{`1,System.UInt32}})">
             <inheritdoc />
         </member>
         <member name="M:BrightData.Types.Graph.MultiDirectedGraph`2.GetConnectedNodes(System.UInt32)">
@@ -24201,7 +24226,16 @@
             <returns></returns>
         </member>
         <member name="M:BrightData.Types.Graph.ReadOnlyFixedSizeWeightedGraph`3.AddNeighbour(System.UInt32,System.UInt32,`1)">
-            <inheritdoc />
+            <summary>
+            Adds a neighbour to a node in this graph's own copy of the node data. ToReadOnly deep copies
+            the nodes (value types whose neighbour storage is inline), so this mutates only the read only
+            graph's private copy and never the mutable graph it was created from. Mutation is deliberately
+            not part of the read only interface - it belongs on IWeightedGraph.
+            </summary>
+            <param name="nodeIndex">Node index to add to</param>
+            <param name="neighbourIndex">Index of the neighbour node</param>
+            <param name="weight">Weight of the connection</param>
+            <returns>True if the neighbour was added</returns>
         </member>
         <member name="M:BrightData.Types.Graph.ReadOnlyFixedSizeWeightedGraph`3.DepthFirstSearch(System.UInt32)">
             <inheritdoc />

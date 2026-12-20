@@ -230,7 +230,7 @@ namespace BrightData.LinearAlgebra
         public void PointwiseDivideInPlace(ITensor<T> tensor) => Lap.PointwiseDivideInPlace(Segment, tensor.Segment);
 
         /// <inheritdoc />
-        public new T DotProduct(ITensor<T> tensor) => Lap.DotProduct(Segment, tensor.Segment);
+        public new T DotProduct(IReadOnlyTensor<T> tensor) => Lap.DotProduct(Segment, tensor.ReadOnlySegment);
 
         /// <inheritdoc />
         public TT Sqrt() => Create(Lap.Sqrt(Segment));

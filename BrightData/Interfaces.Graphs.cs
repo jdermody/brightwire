@@ -87,12 +87,12 @@ namespace BrightData
         where ET : unmanaged
     {
         /// <summary>
-        /// Return the edges between two nodes
+        /// Invokes the callback for each edge between two nodes, in insertion order, without allocating
         /// </summary>
         /// <param name="fromNodeIndex"></param>
         /// <param name="toNodeIndex"></param>
-        /// <returns></returns>
-        List<(ET Data, uint Index)> GetEdges(uint fromNodeIndex, uint toNodeIndex);
+        /// <param name="callback">Receives the edge data and the index of the edge within the graph</param>
+        void ForEachEdge(uint fromNodeIndex, uint toNodeIndex, Action<(ET Data, uint Index)> callback);
     }
 
     /// <summary>
@@ -170,7 +170,7 @@ namespace BrightData
         /// <summary>
         /// Graph node value
         /// </summary>
-        public T Value { get; }
+        T Value { get; }
 
         /// <summary>
         /// Tries to add a neighbour to this node
@@ -238,15 +238,6 @@ namespace BrightData
         /// <param name="nodeIndex"></param>
         /// <returns></returns>
         IEnumerable<(uint NeighbourIndex, W Weight)> EnumerateNeighbours(uint nodeIndex);
-
-        /// <summary>
-        /// Adds a new neighbour to a node
-        /// </summary>
-        /// <param name="toNodeIndex">Node index to add to</param>
-        /// <param name="neighbourIndex">Index of the neighbour node</param>
-        /// <param name="weight">Weight of the connection</param>
-        /// <returns></returns>
-        bool AddNeighbour(uint toNodeIndex, uint neighbourIndex, W weight);
     }
 
     /// <summary>
@@ -270,5 +261,14 @@ namespace BrightData
         /// <param name="value"></param>
         /// <param name="neighbours"></param>
         void Add(T value, ReadOnlySpan<(uint Index, W Weight)> neighbours);
+
+        /// <summary>
+        /// Adds a new neighbour to a node
+        /// </summary>
+        /// <param name="toNodeIndex">Node index to add to</param>
+        /// <param name="neighbourIndex">Index of the neighbour node</param>
+        /// <param name="weight">Weight of the connection</param>
+        /// <returns>True if the neighbour was added</returns>
+        bool AddNeighbour(uint toNodeIndex, uint neighbourIndex, W weight);
     }
 }
