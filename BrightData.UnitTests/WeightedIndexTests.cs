@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BrightData.Helper;
@@ -175,6 +176,238 @@ namespace BrightData.UnitTests
                 // check that each index is positive
                 weightedTerms.Indices.Where(i => i.Weight <= 0).Should().BeEmpty();
             }
+        }
+
+        [Fact]
+        public void MergeIsCanonicalAndSorted()
+        {
+            var first = WeightedIndexList.Create((2, 1f), (0, 2f));
+            var second = WeightedIndexList.Create((0, 2f), (2, 1f));
+
+            // same contents in different insertion orders produce equal, sorted lists
+            first.Should().Be(second);
+            first.AsSpan().ToArray().Should().Equal(
+                new WeightedIndexList.Item(0, 2f),
+                new WeightedIndexList.Item(2, 1f)
+            );
+        }
+
+        [Fact]
+        public void MergeSpanAndEnumerableAgree()
+        {
+            WeightedIndexList.Item[] items = [new(1, 1f), new(0, 2f), new(1, 3f)];
+
+            var fromSpan = WeightedIndexList.Merge(items.AsSpan());
+            var fromEnumerable = WeightedIndexList.Merge((IEnumerable<WeightedIndexList.Item>)items);
+
+            fromSpan.Should().Be(fromEnumerable);
+            fromSpan.Size.Should().Be(2);
+            fromSpan.Indices.Single(i => i.Index == 1).Weight.Should().Be(4f);
+        }
+
+        [Fact]
+        public void DotHandlesDuplicateIndices()
+        {
+            var withDuplicates = new WeightedIndexList([
+                new WeightedIndexList.Item(0, 1f),
+                new WeightedIndexList.Item(0, 2f),
+                new WeightedIndexList.Item(1, 3f),
+            ]);
+            var other = WeightedIndexList.Create((0, 4f), (1, 5f));
+
+            // duplicates in the argument are summed: (1 + 2) * 4 + 3 * 5 = 27
+            withDuplicates.Dot(other).Should().Be(27f);
+            // duplicates in the receiver contribute per item: 4 * 1 + 4 * 2 + 5 * 3 = 27
+            other.Dot(withDuplicates).Should().Be(27f);
+        }
+
+        [Fact]
+        public void AsDenseHandlesDuplicatesAndMaxIndex()
+        {
+            var withDuplicates = new WeightedIndexList([
+                new WeightedIndexList.Item(0, 1f),
+                new WeightedIndexList.Item(0, 2f),
+                new WeightedIndexList.Item(5, 3f),
+            ]);
+
+            var vector = withDuplicates.AsDense();
+            vector.Size.Should().Be(6);
+            vector[0].Should().Be(3f); // duplicates summed
+            vector[5].Should().Be(3f);
+
+            var capped = withDuplicates.AsDense(2);
+            capped.Size.Should().Be(3); // maxIndex is inclusive
+            capped[0].Should().Be(3f);
+            capped[1].Should().Be(0f);
+            capped[2].Should().Be(0f);
+
+            WeightedIndexList.Empty.AsDense().Size.Should().Be(0);
+            WeightedIndexList.Empty.AsDense(3).Size.Should().Be(4);
+        }
+
+        [Fact]
+        public void CosineSimilarityGuardsZeroMagnitude()
+        {
+            var first = WeightedIndexList.Create((0, 1f), (1, 2f));
+
+            first.CosineSimilarity(WeightedIndexList.Empty).Should().Be(0f);
+            WeightedIndexList.Empty.CosineSimilarity(first).Should().Be(0f);
+            WeightedIndexList.Empty.CosineSimilarity(WeightedIndexList.Empty).Should().Be(0f);
+
+            ((float?)first.CosineSimilarity(first)).Should().BeApproximately(1f, 1e-6f);
+        }
+
+        [Fact]
+        public void EuclideanDistance()
+        {
+            var first = WeightedIndexList.Create((0, 3f), (1, 4f));
+            first.EuclideanDistance(WeightedIndexList.Create((0, 0f), (1, 0f))).Should().Be(5f);
+
+            // indices missing from one side contribute their full weight
+            ((float?)first.EuclideanDistance(WeightedIndexList.Create((1, 2f))))
+                .Should().BeApproximately(MathF.Sqrt(13f), 1e-5f);
+
+            // duplicates are summed rather than overwritten
+            var withDuplicates = new WeightedIndexList([
+                new WeightedIndexList.Item(0, 1f),
+                new WeightedIndexList.Item(0, 2f),
+            ]);
+            withDuplicates.EuclideanDistance(WeightedIndexList.Create((0, 0f))).Should().Be(3f);
+
+            first.EuclideanDistance(first).Should().Be(0f);
+        }
+
+        [Fact]
+        public void JaccardSimilarityUsesWeightedMinMax()
+        {
+            var first = WeightedIndexList.Create((0, 1f), (1, 2f));
+            var second = WeightedIndexList.Create((0, 2f), (1, 1f));
+
+            // min: 1 + 1 = 2; max: 2 + 2 = 4
+            ((float?)first.JaccardSimilarity(second)).Should().BeApproximately(0.5f, 1e-6f);
+
+            // disjoint lists share nothing
+            first.JaccardSimilarity(WeightedIndexList.Create((2, 5f))).Should().Be(0f);
+
+            // empty lists yield 0 rather than NaN
+            WeightedIndexList.Empty.JaccardSimilarity(first).Should().Be(0f);
+            first.JaccardSimilarity(WeightedIndexList.Empty).Should().Be(0f);
+        }
+
+        [Fact]
+        public void UniqueAggregatesAndSorts()
+        {
+            var list = new WeightedIndexList([
+                new WeightedIndexList.Item(2, 1f),
+                new WeightedIndexList.Item(0, 2f),
+                new WeightedIndexList.Item(2, 3f),
+                new WeightedIndexList.Item(1, 4f),
+            ]);
+
+            list.Unique(AggregationType.Sum).AsSpan().ToArray().Should().Equal(
+                new WeightedIndexList.Item(0, 2f),
+                new WeightedIndexList.Item(1, 4f),
+                new WeightedIndexList.Item(2, 4f)
+            );
+
+            list.Unique(AggregationType.Max).Indices.Single(i => i.Index == 2).Weight.Should().Be(3f);
+            list.Unique(AggregationType.Average).Indices.Single(i => i.Index == 2).Weight.Should().Be(2f);
+            list.Unique(AggregationType.Min).Indices.Single(i => i.Index == 2).Weight.Should().Be(1f);
+        }
+
+        [Fact]
+        public void MaxWeightGuardsEmptyList()
+        {
+            float max;
+            WeightedIndexList.Empty.TryGetMaxWeight(out max).Should().BeFalse();
+            float.IsNaN(WeightedIndexList.Empty.GetMaxWeight()).Should().BeTrue();
+
+            var list = WeightedIndexList.Create((0, 2f), (1, 5f), (2, 3f));
+            list.TryGetMaxWeight(out max).Should().BeTrue();
+            max.Should().Be(5f);
+        }
+
+        [Fact]
+        public void ItemEqualityIsExactAndHashConsistent()
+        {
+            var a = new WeightedIndexList.Item(1, 2f);
+            var b = new WeightedIndexList.Item(1, 2f);
+            a.Equals(b).Should().BeTrue();
+            a.GetHashCode().Should().Be(b.GetHashCode());
+
+            // distinct float values within the old epsilon are no longer conflated
+            new WeightedIndexList.Item(1, 1e-9f).Equals(new WeightedIndexList.Item(1, 1.5e-9f)).Should().BeFalse();
+
+            // negative and positive zero compare equal and hash alike
+            var negZero = new WeightedIndexList.Item(0, -0f);
+            var posZero = new WeightedIndexList.Item(0, 0f);
+            negZero.Equals(posZero).Should().BeTrue();
+            negZero.GetHashCode().Should().Be(posZero.GetHashCode());
+
+            var set = new HashSet<WeightedIndexList.Item> { a, b };
+            set.Count.Should().Be(1);
+        }
+
+        [Fact]
+        public void ItemIteratorSentinelAndEnumeration()
+        {
+            var list = WeightedIndexList.Create((0, 1f), (2, 3f));
+
+            var items = new List<WeightedIndexList.Item>();
+            foreach (var item in list)
+                items.Add(item);
+            items.Should().Equal(
+                new WeightedIndexList.Item(0, 1f),
+                new WeightedIndexList.Item(2, 3f)
+            );
+
+            var enumerator = list.GetEnumerator();
+
+            // before the first MoveNext a default item is returned, never a null reference
+            var before = enumerator.Current;
+            before.Index.Should().Be(0u);
+            before.Weight.Should().Be(0f);
+
+            enumerator.MoveNext().Should().BeTrue();
+            enumerator.Current.Index.Should().Be(0u);
+            enumerator.MoveNext().Should().BeTrue();
+            enumerator.Current.Index.Should().Be(2u);
+            enumerator.MoveNext().Should().BeFalse();
+
+            var after = enumerator.Current;
+            after.Index.Should().Be(0u);
+            after.Weight.Should().Be(0f);
+        }
+
+        [Fact]
+        public void ConstructorCopiesArrayDefensively()
+        {
+            var items = new WeightedIndexList.Item[] { new(0, 1f) };
+            var list = new WeightedIndexList(items);
+            items[0] = new(9, 9f);
+            list.AsSpan()[0].Index.Should().Be(0u);
+        }
+
+        [Fact]
+        public void SerialisationOfEmptyList()
+        {
+            var data = WeightedIndexList.Empty.GetData();
+            var reader = new BinaryReader(new MemoryStream(data));
+            var list = _context.CreateWeightedIndexList(reader);
+            list.Size.Should().Be(0);
+        }
+
+        [Fact]
+        public void InitialiseRejectsNegativeLength()
+        {
+            using var stream = new MemoryStream();
+            using var writer = new BinaryWriter(stream);
+            writer.Write(-1);
+            writer.Flush();
+            stream.Position = 0;
+            var reader = new BinaryReader(stream);
+            var list = GenericActivator.CreateUninitialized<WeightedIndexList>();
+            Assert.Throws<InvalidDataException>(() => list.Initialize(_context, reader));
         }
     }
 }

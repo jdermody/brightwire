@@ -934,17 +934,21 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
-        public void ReadOnlyFixedSizeWeightedGraph_Equals_Operator_ThrowsForInlineArray()
+        public void ReadOnlyFixedSizeWeightedGraph_Equals_Operator_WorksForInlineArray()
         {
             // The equality operator delegates to SequenceEqual on FixedSizeWeightedGraphNode,
-            // which uses FixedSizeSortedAscending8Array (an InlineArray). InlineArrays throw
-            // NotSupportedException on Equals/GetHashCode, so equality comparison is not supported.
+            // which uses FixedSizeSortedAscending8Array (an InlineArray-based struct). The array
+            // now implements content-based Equals/GetHashCode, so equality comparison works
+            // instead of throwing NotSupportedException.
             var graph = new FixedSizeWeightedGraph<GraphNodeIndex, float, FixedSizeSortedAscending8Array<uint, float>>();
             graph.Add(new GraphNodeIndex(1));
             var readOnly1 = graph.ToReadOnly();
             var readOnly2 = graph.ToReadOnly();
-            Action a = () => { var _ = readOnly1 == readOnly2; };
-            a.Should().Throw<NotSupportedException>();
+            (readOnly1 == readOnly2).Should().BeTrue();
+
+            var other = new FixedSizeWeightedGraph<GraphNodeIndex, float, FixedSizeSortedAscending8Array<uint, float>>();
+            other.Add(new GraphNodeIndex(2));
+            (readOnly1 == other.ToReadOnly()).Should().BeFalse();
         }
 
         #endregion
@@ -1153,7 +1157,8 @@ namespace BrightData.UnitTests
 
             // KNN search should succeed (entry point exists)
             var result = hnsw.KnnSearch(0, calculator);
-            result.MinValue.Should().Be(0);
+            result.TryGetMinValue(out var min).Should().BeTrue();
+            min.Should().Be(0);
         }
 
         [Fact]
@@ -1235,7 +1240,8 @@ namespace BrightData.UnitTests
             hnsw.Add(calculator, new GraphNodeIndex(0));
 
             var result = hnsw.KnnSearch(0, calculator);
-            result.MinValue.Should().Be(0);
+            result.TryGetMinValue(out var min).Should().BeTrue();
+            min.Should().Be(0);
         }
 
         [Fact]

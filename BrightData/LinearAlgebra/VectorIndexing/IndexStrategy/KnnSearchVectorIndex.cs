@@ -79,9 +79,9 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
             var ret = new uint[vector.Length];
             for (var i = 0; i < vector.Length; i++) {
                 var results = search.KnnSearch<FixedSizeSortedAscending1Array<uint, T>>(vector[i].Span);
-                if (results.Size == 0)
+                if (!results.TryGetMinValue(out var bestIndex))
                     throw new InvalidOperationException("Search provider returned no results for a non-empty index.");
-                ret[i] = results.MinValue;
+                ret[i] = bestIndex;
             }
             return ret;
         }

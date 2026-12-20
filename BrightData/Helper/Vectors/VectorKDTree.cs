@@ -318,7 +318,8 @@ namespace BrightData.Helper.Vectors
         {
             var temp = new FixedSizeSortedAscending1Array<uint, T>();
             KnnSearchIterative(query, RootNodeIndex, 0, ref temp);
-            return (temp.MinValue, temp.MinWeight);
+            temp.TryGetMinValue(out var bestVectorIndex);
+            return (bestVectorIndex, temp.MinWeight);
         }
 
         /// <summary>

@@ -38,32 +38,32 @@ namespace BrightData.Types.Graph
             where RAT : struct, IFixedSizeSortedArray<uint, W>
             where CAT : struct, IFixedSizeSortedArray<uint, W>
         {
-            return WeightedGraphHelper.SearchFixedSize<W, RAT, CAT>(q, entryPoint, distanceCalculator, GetNeighbours);
+            return WeightedGraphHelper.SearchFixedSize<W, RAT, CAT>(q, entryPoint, Size, distanceCalculator, GetNeighbours);
         }
 
         /// <summary>
         /// Gets the neighbours for a node, sorted by distance.
         /// </summary>
-        /// <param name="vectorIndex"></param>
+        /// <param name="nodeIndex"></param>
         /// <returns></returns>
-        public ReadOnlySpan<uint> GetNeighbours(uint vectorIndex) => _nodes[vectorIndex].NeighbourIndices;
+        public ReadOnlySpan<uint> GetNeighbours(uint nodeIndex) => _nodes[nodeIndex].NeighbourIndices;
 
         /// <inheritdoc />
-        public IEnumerable<(uint NeighbourIndex, W Weight)> EnumerateNeighbours(uint vectorIndex) => _nodes[vectorIndex].WeightedNeighbours;
+        public IEnumerable<(uint NeighbourIndex, W Weight)> EnumerateNeighbours(uint nodeIndex) => _nodes[nodeIndex].WeightedNeighbours;
 
         /// <summary>
         /// Gets the weights for the node's neighbours.
         /// </summary>
-        /// <param name="vectorIndex"></param>
+        /// <param name="nodeIndex"></param>
         /// <returns></returns>
-        public ReadOnlySpan<W> GetNeighbourWeights(uint vectorIndex) => _nodes[vectorIndex].NeighbourWeights;
+        public ReadOnlySpan<W> GetNeighbourWeights(uint nodeIndex) => _nodes[nodeIndex].NeighbourWeights;
 
         /// <summary>
         /// Enumerates the neighbour indices and their weights in ascending order.
         /// </summary>
-        /// <param name="vectorIndex"></param>
+        /// <param name="nodeIndex"></param>
         /// <returns></returns>
-        public IEnumerable<(uint NeighbourIndex, W NeighbourWeight)> GetWeightedNeighbours(uint vectorIndex) => _nodes[vectorIndex].WeightedNeighbours;
+        public IEnumerable<(uint NeighbourIndex, W NeighbourWeight)> GetWeightedNeighbours(uint nodeIndex) => _nodes[nodeIndex].WeightedNeighbours;
 
         /// <inheritdoc />
         public bool AddNeighbour(uint nodeIndex, uint neighbourIndex, W weight) => _nodes[nodeIndex].TryAddNeighbour(neighbourIndex, weight);
@@ -110,37 +110,46 @@ namespace BrightData.Types.Graph
 
                 for (var i = 0U; i < size; i++)
                 {
-                    if (shortCircuitIfNodeNeighboursAreFull && ret[i].NeighbourCount == FixedSizeSortedAscending8Array<uint, W>.MaxSize)
-                        continue;
-
-                    // find the distance between this node and each of its neighbours
-                    fixed (W* dest = distance)
+                    // Process the node unless its neighbour slots are already full from reverse edges added
+                    // while building other nodes. The threshold uses the node array's own capacity
+                    // (MaxNeighbours, derived from AT) rather than a hardcoded array type so Build honours AT.
+                    if (!shortCircuitIfNodeNeighboursAreFull || ret[i].NeighbourCount < ret[i].MaxNeighbours)
                     {
-                        var destPtr = dest;
-                        var currentIndex = i;
-                        vectors.ForEach((x, j) =>
+                        // find the distance between this node and each of its neighbours
+                        fixed (W* dest = distance)
                         {
-                            if (currentIndex != j)
-                                destPtr[j] = W.Abs(x.FindDistance(vectors[currentIndex], distanceMetric));
-                        });
+                            var destPtr = dest;
+                            var currentIndex = i;
+                            vectors.ForEach((x, j) =>
+                            {
+                                if (currentIndex != j)
+                                    destPtr[j] = W.Abs(x.FindDistance(vectors[currentIndex], distanceMetric));
+                            });
+                        }
+
+                        // find the top N closest neighbours, where N is the neighbour array's capacity (AT.MaxSize).
+                        // The collector is a node whose Value is a sentinel that can never equal a real neighbour
+                        // index, so TryAddNeighbour's self-loop guard never discards a legitimate candidate - a
+                        // default Value (index 0) would wrongly reject neighbour 0 for every node.
+                        var maxHeap = new FixedSizeWeightedGraphNode<GraphNodeIndex, W, AT>(new GraphNodeIndex(uint.MaxValue));
+                        for (var j = 0; j < size; j++)
+                        {
+                            if (i == j)
+                                continue;
+                            var d = distance[j];
+                            maxHeap.TryAddNeighbour((uint)j, d);
+                        }
+
+                        // connect the closest nodes
+                        foreach (var (index, d) in maxHeap.WeightedNeighbours)
+                        {
+                            ret[index].TryAddNeighbour(i, d);
+                            ret[i].TryAddNeighbour(index, d);
+                        }
                     }
 
-                    // find top N closest neighbours
-                    var maxHeap = new FixedSizeWeightedGraphNode<GraphNodeIndex, W, FixedSizeSortedAscending8Array<uint, W>>();
-                    for (var j = 0; j < size; j++)
-                    {
-                        if (i == j)
-                            continue;
-                        var d = distance[j];
-                        maxHeap.TryAddNeighbour((uint)j, d);
-                    }
-
-                    // connect the closest nodes
-                    foreach (var (index, d) in maxHeap.WeightedNeighbours)
-                    {
-                        ret[index].TryAddNeighbour(i, d);
-                        ret[i].TryAddNeighbour(index, d);
-                    }
+                    // Invoke the callback for every node, including short-circuited ones, so callers can rely
+                    // on it for consistent per-node progress reporting.
                     onNode?.Invoke(i);
                 }
 
@@ -167,11 +176,29 @@ namespace BrightData.Types.Graph
         /// </summary>
         /// <param name="filePath"></param>
         /// <returns></returns>
+        /// <exception cref="InvalidDataException">The file length is not an exact multiple of the node size,
+        /// holds more nodes than can be addressed, or fewer bytes could be read than the file claims - any of
+        /// which indicate a truncated or corrupt file.</exception>
         public static async Task<ReadOnlyFixedSizeWeightedGraph<T, W, AT>> LoadFromDisk(string filePath)
         {
-            using var fileHandle = File.OpenHandle(filePath);
-            var ret = GC.AllocateUninitializedArray<FixedSizeWeightedGraphNode<T, W, AT>>((int)(RandomAccess.GetLength(fileHandle) / Unsafe.SizeOf<FixedSizeWeightedGraphNode<T, W, AT>>()));
-            await RandomAccess.ReadAsync(fileHandle, ret.AsMemory().AsBytes(), 0);
+            using var fileHandle = File.OpenHandle(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var nodeSize = Unsafe.SizeOf<FixedSizeWeightedGraphNode<T, W, AT>>();
+            var length = RandomAccess.GetLength(fileHandle);
+            // The on-disk format is a flat array of nodes with no header, so a length that is not an exact
+            // multiple of the node size means the file was truncated mid-node or is otherwise corrupt.
+            if (length % nodeSize != 0)
+                throw new InvalidDataException($"Graph file '{filePath}' is {length} bytes, which is not an exact multiple of the {nodeSize}-byte node size; the file may be truncated or corrupt.");
+            var nodeCount = length / nodeSize;
+            if (nodeCount > int.MaxValue)
+                throw new InvalidDataException($"Graph file '{filePath}' describes {nodeCount} nodes, which exceeds the maximum array length.");
+            var ret = GC.AllocateUninitializedArray<FixedSizeWeightedGraphNode<T, W, AT>>((int)nodeCount);
+            if (nodeCount > 0) {
+                // Verify the full buffer was populated; a short read would otherwise leave trailing nodes
+                // holding uninitialised (garbage) memory.
+                var bytesRead = await RandomAccess.ReadAsync(fileHandle, ret.AsMemory().AsBytes(), 0);
+                if (bytesRead != length)
+                    throw new InvalidDataException($"Graph file '{filePath}' reported {length} bytes but only {bytesRead} could be read; the file may be truncated.");
+            }
             return new(ret);
         }
 
@@ -182,7 +209,19 @@ namespace BrightData.Types.Graph
         public override bool Equals(object? obj) => obj is ReadOnlyFixedSizeWeightedGraph<T, W, AT> other && Equals(other);
 
         /// <inheritdoc />
-        public override int GetHashCode() => _nodes.GetHashCode();
+        public override int GetHashCode()
+        {
+            // Hash the node contents rather than the array reference so the result stays consistent with
+            // Equals (which uses content-based SequenceEqual): two graphs that compare equal must hash
+            // equal, otherwise the type is unsafe as a dictionary/hash-set key. FixedSizeWeightedGraphNode
+            // is a record struct whose equality covers its value and neighbours, so combining the per-node
+            // hash codes matches Equals.
+            var nodes = _nodes.AsSpan();
+            var hash = new HashCode();
+            for (var i = 0; i < nodes.Length; i++)
+                hash.Add(nodes[i].GetHashCode());
+            return hash.ToHashCode();
+        }
 
         /// <summary>
         /// Compares two graphs for equality.

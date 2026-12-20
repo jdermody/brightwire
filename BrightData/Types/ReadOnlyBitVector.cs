@@ -1,21 +1,27 @@
 ﻿using System;
-using System.Text;
 using CommunityToolkit.HighPerformance;
 
 namespace BrightData.Types
 {
     /// <summary>
-    /// 
+    /// Read-only view over a binary vector - each bit represents an item in the vector
     /// </summary>
+    /// <remarks>
+    /// This is a view, not a copy: it observes the supplied data directly, so changes to the
+    /// underlying storage are visible through the vector.
+    /// </remarks>
     public readonly ref struct ReadOnlyBitVector : IBitVector
     {
         /// <summary>
-        /// 
+        /// Creates a read-only bit vector over a data block
         /// </summary>
-        /// <param name="data"></param>
-        /// <param name="size"></param>
+        /// <param name="data">Must contain at least enough words to represent <paramref name="size"/> bits</param>
+        /// <param name="size">Number of logical bits in the vector</param>
+        /// <exception cref="ArgumentException">Thrown when the data block is too small for the requested size</exception>
         public ReadOnlyBitVector(ReadOnlySpan<ulong> data, uint size)
         {
+            if ((uint)data.Length < BitVector.GetRequiredSize(size))
+                throw new ArgumentException($"Data must hold at least {BitVector.GetRequiredSize(size)} word(s) for a vector of size {size}.", nameof(data));
             Data = data;
             Size = size;
         }
@@ -45,15 +51,7 @@ namespace BrightData.Types
         public ReadOnlySpan<ulong> AsSpan() => Data;
 
         /// <inheritdoc />
-        public override string ToString()
-        {
-            var sb = new StringBuilder();
-            for (var i = 0; i < Math.Min(Size, 128); i++)
-                sb.Append(this[i] ? '1' : '0');
-            if (Size > 128)
-                sb.Append("...");
-            return sb.ToString();
-        }
+        public override string ToString() => BitVector.FormatBits(Size, Data);
 
         /// <inheritdoc />
         public ReadOnlySpan<byte> DataAsBytes => AsSpan().AsBytes();

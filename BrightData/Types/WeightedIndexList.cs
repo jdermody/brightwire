@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Xml;
 using BrightData.Analysis;
@@ -16,6 +17,11 @@ namespace BrightData.Types
     /// <summary>
     /// A list of weighted indices is a sparse vector
     /// </summary>
+    /// <remarks>
+    /// The constructors that accept a <see cref="ReadOnlyMemory{T}"/> retain it by reference, so the
+    /// underlying data must not be mutated after construction. The constructors that accept an array
+    /// copy it defensively.
+    /// </remarks>
     public readonly struct WeightedIndexList :
         IHaveIndices,
         IAmSerializable,
@@ -34,13 +40,15 @@ namespace BrightData.Types
         public static readonly WeightedIndexList Empty = new();
 
         /// <summary>
-        /// Creates a weighted index list from an array of indices
+        /// Creates a weighted index list from an array of indices. The array is copied, so later
+        /// mutations by the caller do not affect this list.
         /// </summary>
         /// <param name="indices">Weighted indices</param>
-        public WeightedIndexList(params Item[] indices) => _indices = indices;
+        public WeightedIndexList(params Item[] indices) => _indices = (Item[])indices.Clone();
 
         /// <summary>
-        /// Creates a weighted index list from a buffer of items
+        /// Creates a weighted index list from a buffer of items. The memory is retained by reference,
+        /// so it must not be mutated after construction.
         /// </summary>
         /// <param name="indices"></param>
         public WeightedIndexList(ReadOnlyMemory<Item> indices) => _indices = indices;
@@ -92,17 +100,23 @@ namespace BrightData.Types
         /// <summary>
         /// An item within a weighted index list
         /// </summary>
-        //[StructLayout(LayoutKind.Sequential, Pack=0)]
+        /// <remarks>
+        /// The explicit sequential layout guarantees that the binary serialisation of spans of items
+        /// (see <see cref="WeightedIndexList.WriteTo(BinaryWriter)"/>) produces a stable byte layout.
+        /// Equality is exact - weights are compared bitwise - consistent with the byte-exact equality
+        /// used by <see cref="WeightedIndexList.Equals(WeightedIndexList)"/>.
+        /// </remarks>
+        [StructLayout(LayoutKind.Sequential)]
         public readonly record struct Item(uint Index, float Weight)
         {
             /// <inheritdoc />
             public override string ToString() => $"{Index}:{Weight}";
 
             /// <inheritdoc />
-            public override int GetHashCode() => HashCode.Combine(Index, Weight);
+            public override int GetHashCode() => HashCode.Combine(Index, Weight == 0f ? 0f : Weight);
 
             /// <inheritdoc />
-            public bool Equals(Item other) => Index == other.Index && Math.Abs(Weight - other.Weight) < Math<float>.AlmostZero;
+            public bool Equals(Item other) => Index == other.Index && Weight == other.Weight;
         }
 
         /// <summary>
@@ -110,21 +124,28 @@ namespace BrightData.Types
         /// </summary>
         public ref struct ItemIterator
         {
+            /// <summary>
+            /// Returned by reference from <see cref="Current"/> when the iterator is positioned
+            /// outside the list (i.e. before the first <see cref="MoveNext"/> or after the last)
+            /// </summary>
+            static readonly Item _default = default;
+
             readonly ReadOnlySpan<Item> _items;
             int _pos = -1;
 
             internal ItemIterator(ReadOnlySpan<Item> items) => _items = items;
 
             /// <summary>
-            /// Current item
+            /// Current item. Returns a default item when the iterator is positioned outside the
+            /// list (i.e. before the first <see cref="MoveNext"/> or after the last).
             /// </summary>
             public readonly ref readonly Item Current
             {
                 get
                 {
-                    if (_pos < _items.Length)
+                    if (_pos >= 0 && _pos < _items.Length)
                         return ref _items[_pos];
-                    return ref Unsafe.NullRef<Item>();
+                    return ref _default;
                 }
             }
 
@@ -202,15 +223,17 @@ namespace BrightData.Types
             if (Size < 32)
             {
                 var indices = string.Join('|', Indices);
-                return $"Weighted Index List - {indices}";
+                return $"WeightedIndexList - {indices}";
             }
-            return $"Weighted Index List ({Size} indices)";
+            return $"WeightedIndexList ({Size} indices)";
         }
 
         /// <inheritdoc />
         public void Initialize(BrightDataContext context, BinaryReader reader)
         {
             var len = reader.ReadInt32();
+            if (len < 0)
+                throw new InvalidDataException($"Invalid weighted index list length: {len}");
             ref var array = ref Unsafe.AsRef(in _indices);
             array = reader.BaseStream.ReadArray<Item>(len);
         }
@@ -224,12 +247,13 @@ namespace BrightData.Types
         public static WeightedIndexList Merge(IEnumerable<WeightedIndexList> lists, AggregationType mergeOperation = AggregationType.Sum) => Merge(lists.SelectMany(x => x.Indices), mergeOperation);
 
         /// <summary>
-        /// Merges a sequence of weighted index items into one list
+        /// Merges a sequence of weighted index items into one list. The result is sorted by index so
+        /// that lists with the same contents always have the same canonical form.
         /// </summary>
         /// <param name="items">Lists to merge</param>
         /// <param name="mergeOperation">How to merge item weights</param>
         /// <returns></returns>
-        [OverloadResolutionPriority(2)]
+        [OverloadResolutionPriority(1)]
         public static WeightedIndexList Merge(IEnumerable<Item> items, AggregationType mergeOperation = AggregationType.Sum)
         {
             var itemWeights = new Dictionary<uint, List<float>>();
@@ -239,18 +263,17 @@ namespace BrightData.Types
                 weights.Add(weight);
             }
 
-            return new WeightedIndexList(
-                itemWeights.Select(d => new Item(d.Key, mergeOperation.Aggregate(d.Value))).ToArray()
-            );
+            return CreateFromWeightGroups(itemWeights, mergeOperation);
         }
 
         /// <summary>
-        /// Merges a sequence of weighted index items into one list
+        /// Merges a sequence of weighted index items into one list. The result is sorted by index so
+        /// that lists with the same contents always have the same canonical form.
         /// </summary>
         /// <param name="items">Lists to merge</param>
         /// <param name="mergeOperation">How to merge item weights</param>
         /// <returns></returns>
-        [OverloadResolutionPriority(1)]
+        [OverloadResolutionPriority(2)]
         public static WeightedIndexList Merge(ReadOnlySpan<Item> items, AggregationType mergeOperation = AggregationType.Sum)
         {
             var itemWeights = new Dictionary<uint, List<float>>();
@@ -260,9 +283,21 @@ namespace BrightData.Types
                 weights.Add(weight);
             }
 
-            return new WeightedIndexList(
-                itemWeights.Select(d => new Item(d.Key, mergeOperation.Aggregate(d.Value))).ToArray()
-            );
+            return CreateFromWeightGroups(itemWeights, mergeOperation);
+        }
+
+        /// <summary>
+        /// Builds a weighted index list from grouped weights, sorted by index
+        /// </summary>
+        static WeightedIndexList CreateFromWeightGroups(Dictionary<uint, List<float>> itemWeights, AggregationType mergeOperation)
+        {
+            var items = new Item[itemWeights.Count];
+            var i = 0;
+            foreach (var (index, weights) in itemWeights)
+                items[i++] = new Item(index, mergeOperation.Aggregate(weights));
+
+            Array.Sort(items, static (a, b) => a.Index.CompareTo(b.Index));
+            return new WeightedIndexList((ReadOnlyMemory<Item>)items);
         }
 
         /// <summary>
@@ -287,7 +322,7 @@ namespace BrightData.Types
         /// <param name="writer"></param>
         public unsafe void WriteTo(BinaryWriter writer)
         {
-            writer.Write(Size);
+            writer.Write((int)Size);
             fixed (Item* ptr = _indices.Span)
             {
                 writer.Write(new ReadOnlySpan<byte>(ptr, _indices.Length * sizeof(Item)));
@@ -319,13 +354,24 @@ namespace BrightData.Types
         IEnumerable<uint> IHaveIndices.Indices => Indices.Select(ind => ind.Index);
 
         /// <summary>
+        /// Builds a map of index to total weight, summing the weights of any duplicate indices
+        /// </summary>
+        Dictionary<uint, float> BuildWeightMap()
+        {
+            var ret = new Dictionary<uint, float>();
+            foreach (ref readonly var item in _indices.Span)
+                ret[item.Index] = ret.GetValueOrDefault(item.Index) + item.Weight;
+            return ret;
+        }
+
+        /// <summary>
         /// Dot product of this combined with the other weighted index list
         /// </summary>
         /// <param name="other">Other weighted index list</param>
         public float Dot(WeightedIndexList other)
         {
             var ret = 0f;
-            var otherTable = other.Indices.ToDictionary(d => d.Index, d => d.Weight);
+            var otherTable = other.BuildWeightMap();
             foreach (ref readonly var item in ReadOnlySpan)
             {
                 if (otherTable.TryGetValue(item.Index, out var otherWeight))
@@ -337,69 +383,107 @@ namespace BrightData.Types
         /// <summary>
         /// Magnitude of weights
         /// </summary>
-        public float Magnitude => Size > 0
-            ? Math<float>.Sqrt(Indices.Sum(d => d.Weight * d.Weight))
-            : 0f
-        ;
+        public float Magnitude
+        {
+            get
+            {
+                if (Size == 0)
+                    return 0f;
+                var sum = 0f;
+                foreach (ref readonly var item in _indices.Span)
+                    sum += item.Weight * item.Weight;
+                return Math<float>.Sqrt(sum);
+            }
+        }
 
         /// <summary>
-        /// Cosine similarity between this and another weighted index list
+        /// Cosine similarity between this and another weighted index list. Returns 0 if either
+        /// list has zero magnitude.
         /// </summary>
         /// <param name="other">Other list to compare</param>
         /// <returns></returns>
-        public float CosineSimilarity(WeightedIndexList other) => Dot(other) / (Magnitude * other.Magnitude);
+        public float CosineSimilarity(WeightedIndexList other)
+        {
+            var magnitude = Magnitude;
+            var otherMagnitude = other.Magnitude;
+            if (Math<float>.IsZero(magnitude) || Math<float>.IsZero(otherMagnitude))
+                return 0f;
+            return Dot(other) / (magnitude * otherMagnitude);
+        }
 
         /// <summary>
-        /// Calculates the euclidean distance between this and another weighted index list
+        /// Calculates the euclidean distance between this and another weighted index list.
+        /// Duplicate indices are treated as summed weights.
         /// </summary>
         /// <param name="other">Other list to compare</param>
         /// <returns></returns>
         public float EuclideanDistance(WeightedIndexList other)
         {
-            var data = new Dictionary<uint /* index */, (float Weight1, float Weight2)>();
-            foreach (ref readonly var item in _indices.Span)
-                data[item.Index] = (item.Weight, 0f);
+            var map1 = BuildWeightMap();
+            var map2 = other.BuildWeightMap();
+            var sum = 0f;
 
-            foreach (ref readonly var item in other._indices.Span)
-            {
-                var index = item.Index;
-                if (data.TryGetValue(index, out var pair))
-                    data[index] = (pair.Weight1, item.Weight);
-                else
-                    data[index] = (0f, item.Weight);
+            foreach (var (index, weight) in map1) {
+                var diff = weight - map2.GetValueOrDefault(index);
+                sum += diff * diff;
             }
 
-            return MathF.Sqrt(data.Values
-                .Select(pair => pair.Weight1 - pair.Weight2)
-                .Select(diff => diff * diff)
-                .Sum()
-            );
+            foreach (var (index, weight) in map2)
+                if (!map1.ContainsKey(index))
+                    sum += weight * weight;
+
+            return MathF.Sqrt(sum);
         }
 
         /// <summary>
-        /// Returns the index with the highest weight
+        /// Returns the greatest weight in the list, or NaN if the list is empty. Prefer
+        /// <see cref="TryGetMaxWeight"/> when the list may be empty.
         /// </summary>
-        public float GetMaxWeight() => Size > 0
-            ? Indices.Max(item => item.Weight)
-            : float.NaN
-        ;
+        public float GetMaxWeight() => TryGetMaxWeight(out var max) ? max : float.NaN;
 
         /// <summary>
-        /// Computes the jaccard similarity between this and another weighted index list
+        /// Gets the greatest weight in the list
+        /// </summary>
+        /// <param name="maxWeight">The greatest weight, when true is returned</param>
+        /// <returns>True if the list contains at least one item</returns>
+        public bool TryGetMaxWeight(out float maxWeight)
+        {
+            maxWeight = 0f;
+            var span = _indices.Span;
+            if (span.Length == 0)
+                return false;
+
+            maxWeight = span[0].Weight;
+            for (var i = 1; i < span.Length; i++)
+                if (span[i].Weight > maxWeight)
+                    maxWeight = span[i].Weight;
+            return true;
+        }
+
+        /// <summary>
+        /// Computes the weighted jaccard similarity between this and another weighted index list,
+        /// defined as the sum of the minimum weights over the sum of the maximum weights for each
+        /// index. Duplicate indices are treated as summed weights.
         /// </summary>
         /// <param name="other">Other list to compare</param>
         public float JaccardSimilarity(WeightedIndexList other)
         {
-            var set1 = Indices.GroupBy(d => d.Index).ToDictionary(g => g.Key, g => g.Sum(d => d.Weight));
-            var set2 = other.Indices.GroupBy(d => d.Index).ToDictionary(g => g.Key, g => g.Sum(d => d.Weight));
-            float intersection = 0f, union = set1.Sum(kv => kv.Value);
+            var map1 = BuildWeightMap();
+            var map2 = other.BuildWeightMap();
+            float intersection = 0f, union = 0f;
 
-            foreach (var (key, value) in set2)
-            {
-                if (set1.TryGetValue(key, out var weight))
-                    intersection += weight + value;
-                union += value;
+            foreach (var (index, weight) in map1) {
+                if (map2.TryGetValue(index, out var otherWeight)) {
+                    intersection += Math.Min(weight, otherWeight);
+                    union += Math.Max(weight, otherWeight);
+                } else {
+                    union += weight;
+                }
             }
+
+            foreach (var (index, weight) in map2)
+                if (!map1.ContainsKey(index))
+                    union += weight;
 
             if (Math<float>.IsNotZero(union))
                 return intersection / union;
@@ -410,7 +494,7 @@ namespace BrightData.Types
         /// <summary>
         /// Converts to a vector
         /// </summary>
-        /// <param name="maxIndex">Inclusive highest index to copy (optional)</param>
+        /// <param name="maxIndex">Inclusive highest index to copy (optional); duplicate indices are treated as summed weights</param>
         /// <returns></returns>
         public ReadOnlyVector<float> AsDense(uint? maxIndex = null)
         {
@@ -424,11 +508,11 @@ namespace BrightData.Types
 
                 if (item.Index > max)
                     max = item.Index;
-                indices.Add(item.Index, item.Weight);
+                indices[item.Index] = indices.GetValueOrDefault(item.Index) + item.Weight;
             }
-            return indices.Count > 0
-                ? new ReadOnlyVector<float>(maxIndex ?? max + 1, i => indices.GetValueOrDefault(i, 0f))
-                : new ReadOnlyVector<float>(maxIndex ?? 0, _ => 0f);
+
+            var size = maxIndex.HasValue ? maxIndex.Value + 1 : (indices.Count > 0 ? max + 1 : 0);
+            return new ReadOnlyVector<float>(size, i => indices.GetValueOrDefault(i, 0f));
         }
 
         /// <inheritdoc />
@@ -441,18 +525,20 @@ namespace BrightData.Types
         }
 
         /// <summary>
-        /// Returns a new weighted index list with unique indices - duplicate values are treated according to the specified aggregation type
+        /// Returns a new weighted index list with unique indices - duplicate values are aggregated
+        /// according to the specified aggregation type. The result is sorted by index.
         /// </summary>
         /// <returns>New weighted index list with unique indices</returns>
         public WeightedIndexList Unique(AggregationType type = AggregationType.Sum)
         {
-            return new WeightedIndexList(Indices
-                .GroupBy(d => d.Index)
-                .Select(g => new Item(g.Key, g.Count() == 1
-                    ? g.Single().Weight
-                    : type.Aggregate(g.Select(d => d.Weight)))
-                ).ToArray()
-            );
+            var itemWeights = new Dictionary<uint, List<float>>();
+            foreach (ref readonly var item in _indices.Span) {
+                if (!itemWeights.TryGetValue(item.Index, out var weights))
+                    itemWeights.Add(item.Index, weights = []);
+                weights.Add(item.Weight);
+            }
+
+            return CreateFromWeightGroups(itemWeights, type);
         }
 
         /// <summary>

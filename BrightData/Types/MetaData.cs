@@ -12,6 +12,10 @@ namespace BrightData.Types
     /// <summary>
     /// Unstructured meta data store
     /// </summary>
+    /// <remarks>
+    /// Instances of this class are not thread safe - concurrent reads and writes must be
+    /// synchronised externally.
+    /// </remarks>
     public class MetaData
     {
         readonly Dictionary<string, IConvertible> _values = [];
@@ -26,23 +30,25 @@ namespace BrightData.Types
         {
             if (metaData != null)
             {
-                var md = metaData;
+                if (keys.Length == 0)
+                    keys = [.. metaData._orderedValues];
+
                 foreach (var item in keys)
                 {
-                    if (md._values.TryGetValue(item, out var val))
-                        _values.Add(item, val);
+                    if (metaData._values.TryGetValue(item, out var val))
+                        _values[item] = val;
                 }
 
                 var keySet = new HashSet<string>(keys);
-                _orderedValues.AddRange(md._orderedValues.Where(v => keySet.Contains(v)));
+                _orderedValues.AddRange(metaData._orderedValues.Where(v => keySet.Contains(v)));
             }
         }
 
         /// <summary>
-        /// 
+        /// Constructor
         /// </summary>
-        /// <param name="metaData"></param>
-        /// <param name="keys"></param>
+        /// <param name="metaData">Object with meta data to copy from</param>
+        /// <param name="keys">Keys to copy (or all if none specified)</param>
         public MetaData(IHaveMetaData metaData, params string[] keys) : this(metaData.MetaData, keys) { }
 
         /// <summary>
@@ -61,18 +67,22 @@ namespace BrightData.Types
         /// <param name="keys">Keys to copy (optional)</param>
         public void CopyTo(MetaData metadata, params string[] keys)
         {
-            var other = metadata;
             if (keys.Length == 0)
-                keys = [.._orderedValues];
+                keys = [.. _orderedValues];
 
             foreach (var key in keys)
             {
-                if (other._values.ContainsKey(key))
-                    other._values[key] = _values[key];
-                else if (_values.TryGetValue(key, out var value))
+                // the source is checked first - a key present in the target but absent from
+                // this store is left untouched rather than throwing
+                if (!_values.TryGetValue(key, out var value))
+                    continue;
+
+                if (metadata._values.ContainsKey(key))
+                    metadata._values[key] = value;
+                else
                 {
-                    other._orderedValues.Add(key);
-                    other._values.Add(key, value);
+                    metadata._orderedValues.Add(key);
+                    metadata._values.Add(key, value);
                 }
             }
         }
@@ -93,6 +103,11 @@ namespace BrightData.Types
         /// <c>default(T)</c> rather than null - use <see cref="GetNullableValue{T}(string)"/>
         /// to get a true <see cref="System.Nullable{T}"/> result
         /// </summary>
+        /// <remarks>
+        /// The store is untyped: values are cast rather than converted, so a stored value
+        /// whose type does not match <typeparamref name="T"/> throws
+        /// <see cref="InvalidCastException"/>.
+        /// </remarks>
         /// <param name="name">Name of the value</param>
         /// <typeparam name="T"></typeparam>
         /// <returns></returns>
@@ -107,6 +122,11 @@ namespace BrightData.Types
         /// Returns a typed nullable value, or null if the value has not been set. The struct
         /// constraint ensures that value types receive a true <see cref="System.Nullable{T}"/>
         /// </summary>
+        /// <remarks>
+        /// The store is untyped: values are cast rather than converted, so a stored value
+        /// whose type does not match <typeparamref name="T"/> throws
+        /// <see cref="InvalidCastException"/>.
+        /// </remarks>
         /// <param name="name">Name of the value</param>
         /// <typeparam name="T">Type of the value</typeparam>
         /// <returns></returns>
@@ -120,6 +140,11 @@ namespace BrightData.Types
         /// <summary>
         /// Returns a typed value
         /// </summary>
+        /// <remarks>
+        /// The store is untyped: values are cast rather than converted, so a stored value
+        /// whose type does not match <typeparamref name="T"/> throws
+        /// <see cref="InvalidCastException"/>.
+        /// </remarks>
         /// <param name="name">Name of the value</param>
         /// <param name="valueIfMissing">Value to return if the value has not been set</param>
         /// <typeparam name="T"></typeparam>
@@ -133,23 +158,29 @@ namespace BrightData.Types
         }
 
         /// <summary>
-        /// Returns an existing value (throws if not found)
+        /// Returns an existing value, throwing <see cref="KeyNotFoundException"/> if not found
         /// </summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="name">Name of the value</param>
         /// <returns></returns>
+        /// <exception cref="KeyNotFoundException">The named value has not been set</exception>
+        /// <remarks>
+        /// The store is untyped: values are cast rather than converted, so a stored value
+        /// whose type does not match <typeparamref name="T"/> throws
+        /// <see cref="InvalidCastException"/>.
+        /// </remarks>
         public T GetOrThrow<T>(string name) where T : IConvertible
         {
             if (_values.TryGetValue(name, out var obj))
                 return (T)obj;
-            throw new ArgumentException("Named value not found");
+            throw new KeyNotFoundException($"Named value not found: {name}");
         }
 
         /// <summary>
         /// Sets a named value
         /// </summary>
         /// <param name="name">Name of the value</param>
-        /// <param name="value">Value</param>
+        /// <param name="value">Value - setting null removes any existing value with that name</param>
         /// <typeparam name="T"></typeparam>
         /// <returns></returns>
         public T Set<T>(string name, T value) where T : IConvertible
@@ -168,8 +199,8 @@ namespace BrightData.Types
                 var ret = new StringBuilder();
                 using (var writer = XmlWriter.Create(new StringWriter(ret), new XmlWriterSettings
                 {
-                    OmitXmlDeclaration = true,
-                    Encoding = Encoding.UTF8
+                    // the target is a text writer, so an encoding setting has no effect here
+                    OmitXmlDeclaration = true
                 }))
                 {
                     writer.WriteStartElement("metadata");
@@ -191,6 +222,14 @@ namespace BrightData.Types
 
         void Set(string name, IConvertible value)
         {
+            if (value is null)
+            {
+                // null cannot be serialised - treat it as a removal so that the store stays
+                // consistent (GetNonEmpty/WriteTo/AsXml/ToString would otherwise fail on it)
+                Remove(name);
+                return;
+            }
+
             if (!_values.ContainsKey(name))
                 _orderedValues.Add(name);
             _values[name] = value;
@@ -217,6 +256,7 @@ namespace BrightData.Types
         /// Reads values from a binary reader
         /// </summary>
         /// <param name="reader"></param>
+        /// <exception cref="InvalidDataException">Thrown if a stored value cannot be converted back - eg the source is corrupt or was written by an incompatible version</exception>
         public void ReadFrom(BinaryReader reader)
         {
             var count = reader.ReadInt32();
@@ -225,10 +265,24 @@ namespace BrightData.Types
                 var name = reader.ReadString();
                 var typeCode = (TypeCode)reader.ReadByte();
                 var str = reader.ReadString();
-                var type = typeCode.ToType();
-                var typeConverter = TypeDescriptor.GetConverter(type);
-                if (typeConverter.ConvertFromString(str) is IConvertible obj)
-                    Set(name, obj);
+                object? obj;
+                try
+                {
+                    // WriteTo always emits invariant strings, so they must be parsed the same
+                    // way regardless of the machine's current culture
+                    obj = typeCode == TypeCode.DateTime
+                        // round-trip format written by Write - parse with RoundtripKind so that
+                        // the Utc/Local/Unspecified kind survives intact
+                        ? DateTime.Parse(str, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind)
+                        : TypeDescriptor.GetConverter(typeCode.ToType()).ConvertFromString(null, CultureInfo.InvariantCulture, str);
+                }
+                catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidCastException or NotSupportedException or OverflowException)
+                {
+                    throw new InvalidDataException($"Metadata value '{name}' of type '{typeCode}' could not be read from '{str}'", ex);
+                }
+
+                if (obj is IConvertible convertible)
+                    Set(name, convertible);
             }
         }
 
@@ -239,10 +293,8 @@ namespace BrightData.Types
         /// <returns></returns>
         public IEnumerable<string> GetStringsWithPrefix(string prefix)
         {
-            return _values
-                .Where(kv => kv.Key.StartsWith(prefix))
-                .Select(kv => kv.Key)
-            ;
+            // iterate the ordered list so results arrive in insertion order deterministically
+            return _orderedValues.Where(key => key.StartsWith(prefix, StringComparison.Ordinal));
         }
 
         static string Write(IConvertible value)
@@ -250,9 +302,11 @@ namespace BrightData.Types
             var typeCode = value.GetTypeCode();
             return typeCode switch
             {
-                TypeCode.Double => ((double)value).ToString("G17"),
-                TypeCode.Single => ((float)value).ToString("G9"),
-                TypeCode.DateTime => ((DateTime)value).ToString("o"),
+                // all formats must be invariant so that ReadFrom can parse them the same way
+                // regardless of the machine's current culture
+                TypeCode.Double => ((double)value).ToString("G17", CultureInfo.InvariantCulture),
+                TypeCode.Single => ((float)value).ToString("G9", CultureInfo.InvariantCulture),
+                TypeCode.DateTime => ((DateTime)value).ToString("o", CultureInfo.InvariantCulture),
                 _ => value.ToString(CultureInfo.InvariantCulture)
             };
         }
@@ -260,18 +314,26 @@ namespace BrightData.Types
         /// <summary>
         /// Returns non empty metadata
         /// </summary>
+        /// <remarks>
+        /// Enum values are normalised to their underlying numeric type: a boxed enum reports
+        /// the <see cref="TypeCode"/> of its underlying type but <c>ToString()</c> yields the
+        /// enum name, which would not parse back - normalising keeps the type code, the string
+        /// form and the XML type attribute consistent.
+        /// </remarks>
         /// <returns></returns>
         public IEnumerable<(string Name, IConvertible Value, string StringValue)> GetNonEmpty()
         {
-            var nonNull = _values.ToDictionary(d => d.Key, d => d.Value);
-            foreach (var item in _orderedValues)
+            foreach (var name in _orderedValues)
             {
-                if (nonNull.TryGetValue(item, out var val))
-                {
-                    var str = Write(val);
-                    if (!string.IsNullOrWhiteSpace(str))
-                        yield return (item, val, str);
-                }
+                if (!_values.TryGetValue(name, out var val))
+                    continue;
+
+                if (val is Enum enumValue)
+                    val = (IConvertible)Convert.ChangeType(enumValue, Enum.GetUnderlyingType(enumValue.GetType()), CultureInfo.InvariantCulture);
+
+                var str = Write(val);
+                if (!string.IsNullOrWhiteSpace(str))
+                    yield return (name, val, str);
             }
         }
 
@@ -301,7 +363,11 @@ namespace BrightData.Types
         /// <summary>
         /// Returns all keys that have been set
         /// </summary>
-        public IEnumerable<string> AllKeys => _orderedValues;
+        /// <remarks>
+        /// The returned sequence is a read-only view and cannot be used to mutate the
+        /// underlying key list.
+        /// </remarks>
+        public IEnumerable<string> AllKeys => _orderedValues.AsReadOnly();
 
         /// <summary>
         /// Creates a clone of the current metadata

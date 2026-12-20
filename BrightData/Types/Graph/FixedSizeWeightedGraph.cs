@@ -10,6 +10,10 @@ namespace BrightData.Types.Graph
     /// <summary>
     /// A fixed size weighted graph
     /// </summary>
+    /// <remarks>
+    /// This is a value type backed by a heap-allocated index-sorted array, so copying a graph copies the
+    /// reference and both copies share the same nodes - mutating one mutates the other.
+    /// </remarks>
     /// <typeparam name="T">Type to store in each node</typeparam>
     /// <typeparam name="W">Type to describe weights</typeparam>
     /// <typeparam name="AT">Array type (fixed size)</typeparam>
@@ -44,10 +48,10 @@ namespace BrightData.Types.Graph
         }
 
         /// <inheritdoc />
-        public IEnumerable<uint> DepthFirstSearch(uint startNodeIndex) => GraphHelper<FixedSizeWeightedGraph<T, W, AT>>.DepthFirstSearch(ref Unsafe.AsRef(in this), startNodeIndex);
+        public IEnumerable<uint> DepthFirstSearch(uint startNodeIndex) => GraphHelper<FixedSizeWeightedGraph<T, W, AT>>.DepthFirstSearch(ref Unsafe.AsRef(in this), startNodeIndex, indexUpperBound: IndexUpperBound);
 
         /// <inheritdoc />
-        public IEnumerable<uint> BreadthFirstSearch(uint startNodeIndex) => GraphHelper<FixedSizeWeightedGraph<T, W, AT>>.BreadthFirstSearch(ref Unsafe.AsRef(in this), startNodeIndex);
+        public IEnumerable<uint> BreadthFirstSearch(uint startNodeIndex) => GraphHelper<FixedSizeWeightedGraph<T, W, AT>>.BreadthFirstSearch(ref Unsafe.AsRef(in this), startNodeIndex, indexUpperBound: IndexUpperBound);
 
         /// <inheritdoc />
         public T Get(uint nodeIndex)
@@ -117,12 +121,23 @@ namespace BrightData.Types.Graph
         /// <inheritdoc />
         public uint Size => _nodes.Size;
 
+        /// <summary>
+        /// Upper bound (exclusive) on node indices: the maximum node index + 1. Nodes are held in an
+        /// index-sorted array so indices may be sparse; traversals that track visited nodes by index need
+        /// this bound rather than <see cref="Size"/> (the node count). The array is sorted, so the last
+        /// element holds the maximum index.
+        /// </summary>
+        uint IndexUpperBound => _nodes.Size > 0 ? _nodes.Values[^1].Index + 1 : 0;
+
         /// <inheritdoc />
         public RAT ProbabilisticSearch<RAT, CAT>(uint q, uint entryPoint, ICalculateNodeWeights<W> distanceCalculator)
             where RAT : struct, IFixedSizeSortedArray<uint, W>
             where CAT : struct, IFixedSizeSortedArray<uint, W>
         {
-            return WeightedGraphHelper.SearchFixedSize<W, RAT, CAT>(q, entryPoint, distanceCalculator, GetNeighbours);
+            // nodes are held in an index-sorted array, so indices may be sparse: the visited-array
+            // bound for the search is the maximum node index + 1 (the array is sorted, so the last
+            // element holds the maximum), not the node count
+            return WeightedGraphHelper.SearchFixedSize<W, RAT, CAT>(q, entryPoint, IndexUpperBound, distanceCalculator, GetNeighbours);
         }
 
         /// <inheritdoc />

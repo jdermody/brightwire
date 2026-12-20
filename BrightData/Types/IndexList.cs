@@ -16,6 +16,11 @@ namespace BrightData.Types
     /// <summary>
     /// Contains a list of indices
     /// </summary>
+    /// <remarks>
+    /// The constructors that accept a <see cref="ReadOnlyMemory{T}"/> retain it by reference, so the
+    /// underlying data must not be mutated after construction. The constructors that accept an array
+    /// copy it defensively.
+    /// </remarks>
     public readonly struct IndexList :
         IHaveIndices,
         IAmSerializable,
@@ -44,13 +49,14 @@ namespace BrightData.Types
             internal ItemIterator(ReadOnlySpan<uint> items) => _items = items;
 
             /// <summary>
-            /// Current value
+            /// Current value, or <see cref="uint.MaxValue"/> when the iterator is positioned
+            /// outside the list (i.e. before the first <see cref="MoveNext"/> or after the last)
             /// </summary>
             public readonly uint Current
             {
                 get
                 {
-                    if (_pos < _items.Length)
+                    if (_pos >= 0 && _pos < _items.Length)
                         return _items[_pos];
                     return uint.MaxValue;
                 }
@@ -89,16 +95,18 @@ namespace BrightData.Types
         public ItemIterator GetEnumerator() => new(_indices.Span);
 
         /// <summary>
-        /// Creates an index list from an array of indices
+        /// Creates an index list from an array of indices. The array is copied, so later mutations
+        /// by the caller do not affect this list.
         /// </summary>
         /// <param name="indices">Initial indices</param>
         public IndexList(params uint[] indices)
         {
-            _indices = indices;
+            _indices = (uint[])indices.Clone();
         }
 
         /// <summary>
-        /// Creates an index list from a memory block of indices
+        /// Creates an index list from a memory block of indices. The memory is retained by reference,
+        /// so it must not be mutated after construction.
         /// </summary>
         /// <param name="indices"></param>
         public IndexList(ReadOnlyMemory<uint> indices) => _indices = indices;
@@ -163,14 +171,14 @@ namespace BrightData.Types
         /// </summary>
         /// <param name="indices"></param>
         /// <returns></returns>
-        public static IndexList Create(ReadOnlySpan<uint> indices) => new(indices.ToArray());
+        public static IndexList Create(ReadOnlySpan<uint> indices) => new((ReadOnlyMemory<uint>)indices.ToArray());
 
         /// <summary>
         /// Creates an index list
         /// </summary>
         /// <param name="indices"></param>
         /// <returns></returns>
-        public static IndexList Create(IEnumerable<uint> indices) => new(indices.ToArray());
+        public static IndexList Create(IEnumerable<uint> indices) => new((ReadOnlyMemory<uint>)indices.ToArray());
 
         /// <summary>
         /// The number of items in the list
@@ -257,7 +265,7 @@ namespace BrightData.Types
         public void WriteTo(string? name, XmlWriter writer)
         {
             writer.WriteStartElement(name ?? "index-list");
-            writer.WriteValue(string.Join("|", Indices.OrderBy(d => d).Select(c => c.ToString())));
+            writer.WriteValue(string.Join("|", Indices.OrderBy(d => d)));
             writer.WriteEndElement();
         }
 
@@ -267,7 +275,7 @@ namespace BrightData.Types
         /// <param name="writer"></param>
         public unsafe void WriteTo(BinaryWriter writer)
         {
-            writer.Write(Size);
+            writer.Write((int)Size);
             fixed (uint* ptr = _indices.Span)
             {
                 writer.Write(new ReadOnlySpan<byte>(ptr, (int)Size * sizeof(uint)));
@@ -278,6 +286,8 @@ namespace BrightData.Types
         public void Initialize(BrightDataContext context, BinaryReader reader)
         {
             var len = reader.ReadInt32();
+            if (len < 0)
+                throw new InvalidDataException($"Invalid index list length: {len}");
             ref var array = ref Unsafe.AsRef(in _indices);
             array = reader.BaseStream.ReadArray<uint>(len);
         }
@@ -327,23 +337,24 @@ namespace BrightData.Types
         /// <summary>
         /// Converts to a dense vector in which each set index is 1
         /// </summary>
-        /// <param name="maxIndex">Maximum index to include</param>
+        /// <param name="maxIndex">Inclusive highest index to include; indices above this are ignored</param>
         /// <returns></returns>
         public ReadOnlyVector<float> AsDense(uint? maxIndex = null)
         {
             var indices = new HashSet<uint>();
-            var max = maxIndex ?? 0;
+            var max = uint.MinValue;
 
             foreach (var item in Indices)
             {
-                if (!maxIndex.HasValue && item > max)
+                if (maxIndex.HasValue && item > maxIndex.Value)
+                    continue;
+                if (item > max)
                     max = item;
                 indices.Add(item);
             }
 
-            return indices.Count > 0
-                ? new ReadOnlyVector<float>(max + 1, i => indices.Contains(i) ? 1f : 0f)
-                : new ReadOnlyVector<float>(maxIndex ?? 0);
+            var size = maxIndex.HasValue ? maxIndex.Value + 1 : (indices.Count > 0 ? max + 1 : 0);
+            return new ReadOnlyVector<float>(size, i => indices.Contains(i) ? 1f : 0f);
         }
 
         /// <summary>
@@ -351,7 +362,7 @@ namespace BrightData.Types
         /// </summary>
         /// <param name="index"></param>
         /// <returns></returns>
-        public bool HasIndex(uint index) => Indices.Contains(index);
+        public bool HasIndex(uint index) => _indices.Span.IndexOf(index) >= 0;
 
         /// <summary>
         /// Calculates the overlap similarity between this and another index list
@@ -360,9 +371,19 @@ namespace BrightData.Types
         /// <returns></returns>
         public float OverlapSimilarity(IndexList other)
         {
+            var size = Math.Min(Size, other.Size);
+            if (size == 0)
+                return 0f;
+
             var set = new HashSet<uint>(Indices);
-            var overlap = other.Indices.Count(set.Contains);
-            return (float)overlap / Math.Min(Size, other.Size);
+            var seen = new HashSet<uint>();
+            var overlap = 0;
+            foreach (var index in other.Indices)
+            {
+                if (seen.Add(index) && set.Contains(index))
+                    ++overlap;
+            }
+            return (float)overlap / size;
         }
 
         // TODO: use overlap to build a graph: https://jbarrasa.com/2017/03/31/quickgraph5-learning-a-taxonomy-from-your-tagged-data/

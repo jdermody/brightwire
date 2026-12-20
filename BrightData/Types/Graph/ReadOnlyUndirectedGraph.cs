@@ -45,12 +45,24 @@ namespace BrightData.Types.Graph
 
             var nodesEnd = (int)header[0];
             var edgesEnd = (int)header[1];
+            var nodeSectionLength = nodesEnd - HeaderSize;
+            var edgeSectionLength = edgesEnd - nodesEnd;
+            // MemoryMarshal.Cast requires section lengths that are exact multiples of the target type size, so
+            // validate up front to turn corrupt data into a clear message rather than an opaque cast failure.
+            if (nodeSectionLength % Unsafe.SizeOf<T>() != 0)
+                throw new ArgumentException("Invalid header: node section length is not a multiple of the node size.", nameof(data));
+            if (edgeSectionLength % Unsafe.SizeOf<ulong>() != 0)
+                throw new ArgumentException("Invalid header: edge section length is not a multiple of the edge word size.", nameof(data));
+
             var nodesSpan = MemoryMarshal.Cast<byte, T>(data[HeaderSize..nodesEnd]);
             var edgesSpan = MemoryMarshal.Cast<byte, ulong>(data[nodesEnd..edgesEnd]);
 
             _nodes = nodesSpan.ToArray();
             var nodeCount = (uint)_nodes.Length;
-            _edges = new BitVector(edgesSpan.ToArray().AsMemory(), nodeCount * nodeCount);
+            // A corrupt node count could make nodeCount * nodeCount overflow uint and silently wrap, yielding a
+            // mis-sized adjacency bit vector; checked arithmetic turns that into a clear failure.
+            var edgeBitCount = checked(nodeCount * nodeCount);
+            _edges = new BitVector(edgesSpan.ToArray().AsMemory(), edgeBitCount);
         }
 
         /// <inheritdoc />

@@ -1,4 +1,4 @@
-﻿using BrightData.Types.Graph.Helper;
+using BrightData.Types.Graph.Helper;
 using CommunityToolkit.HighPerformance.Buffers;
 using System;
 using System.Collections.Generic;
@@ -11,6 +11,12 @@ namespace BrightData.Types.Graph
     /// <summary>
     /// Mutable undirected graph
     /// </summary>
+    /// <remarks>
+    /// This is a value type whose node buffer and edge set are heap-allocated, so copying a graph copies the
+    /// references and both copies share the same underlying storage - mutating one mutates the other. The fields
+    /// are readonly, so <see cref="Clear"/> resets the buffers in place rather than reclaiming them; call
+    /// <see cref="Dispose"/> once when the graph is no longer needed and do not use or dispose copies afterwards.
+    /// </remarks>
     /// <typeparam name="T">Node type</typeparam>
     public readonly struct UndirectedGraph<T> : IMutableGraph<T>, IReadOnlyGraph<T>, IDisposable
         where T: unmanaged, IEquatable<T>

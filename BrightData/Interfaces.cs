@@ -519,24 +519,28 @@ namespace BrightData
         ReadOnlySpan<W> Weights { get; }
 
         /// <summary>
-        /// The smallest weight
+        /// The smallest weight (W.MaxValue when the array is empty)
         /// </summary>
         W MinWeight { get; }
 
         /// <summary>
-        /// The largest weight
+        /// The largest weight (W.MinValue when the array is empty)
         /// </summary>
         W MaxWeight { get; }
 
         /// <summary>
-        /// The value with the smallest weight
+        /// Tries to get the value with the smallest weight
         /// </summary>
-        V? MinValue { get; }
+        /// <param name="value">The value with the smallest weight, if the array is not empty</param>
+        /// <returns>True if the array contains at least one element</returns>
+        bool TryGetMinValue(out V value);
 
         /// <summary>
-        /// The value with the largest weight
+        /// Tries to get the value with the largest weight
         /// </summary>
-        V? MaxValue { get; }
+        /// <param name="value">The value with the largest weight, if the array is not empty</param>
+        /// <returns>True if the array contains at least one element</returns>
+        bool TryGetMaxValue(out V value);
 
         /// <summary>
         /// Returns a value and weight
@@ -550,11 +554,15 @@ namespace BrightData
         IEnumerable<(V Value, W Weight)> Elements { get; }
 
         /// <summary>
-        /// Tries to add a new element - will succeed if there aren't already max elements with a smaller weight
+        /// Tries to add a new element. The element is added if the array is not full, or if its weight is
+        /// better than the worst weight currently stored (a smaller weight for ascending arrays, a larger
+        /// weight for descending arrays). When the array is full, an element whose weight equals the worst
+        /// stored weight is rejected even when <paramref name="enforceUnique"/> is false - the element
+        /// first stored at that weight is kept.
         /// </summary>
         /// <param name="value">Value to add</param>
         /// <param name="weight">Weight to add</param>
-        /// <param name="enforceUnique">True if values should be unique - will return false if the value already exists</param>
+        /// <param name="enforceUnique">True if elements should be unique - will return false if the value and weight already exists</param>
         /// <returns>True if the element was added</returns>
         bool TryAdd(V value, W weight, bool enforceUnique = true);
 

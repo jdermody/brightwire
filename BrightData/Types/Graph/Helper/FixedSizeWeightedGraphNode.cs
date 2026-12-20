@@ -39,14 +39,30 @@ namespace BrightData.Types.Graph.Helper
         public W MaxWeight => _neighbours.MaxWeight;
 
         /// <summary>
-        /// The index of the neighbour with the smallest weight
+        /// The index of the neighbour with the smallest weight. Returns 0 when there are no neighbours - note 0 is
+        /// also a valid neighbour index, so check <see cref="NeighbourCount"/> first to disambiguate the empty case.
         /// </summary>
-        public uint MinNeighbourIndex => _neighbours.MinValue;
+        public uint MinNeighbourIndex
+        {
+            get
+            {
+                _neighbours.TryGetMinValue(out var index);
+                return index;
+            }
+        }
 
         /// <summary>
-        /// The index of the neighbour with the largest weight
+        /// The index of the neighbour with the largest weight. Returns 0 when there are no neighbours - note 0 is
+        /// also a valid neighbour index, so check <see cref="NeighbourCount"/> first to disambiguate the empty case.
         /// </summary>
-        public uint MaxNeighbourIndex => _neighbours.MaxValue;
+        public uint MaxNeighbourIndex
+        {
+            get
+            {
+                _neighbours.TryGetMaxValue(out var index);
+                return index;
+            }
+        }
 
         /// <summary>
         /// Sorted list of neighbour indices
@@ -105,7 +121,6 @@ namespace BrightData.Types.Graph.Helper
         }
 
         /// <inheritdoc />
-        //public int CompareTo(FixedSizeWeightedGraphNode<T, W, AT>? other) => Value.Index.CompareTo(other?.Value.Index);
         public int CompareTo(FixedSizeWeightedGraphNode<T, W, AT> other) => Value.Index.CompareTo(other.Value.Index);
 
         /// <inheritdoc />

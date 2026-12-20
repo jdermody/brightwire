@@ -100,10 +100,6 @@
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>FixedSizeSortedArrayTemplate.cs</LastGenOutput>
     </None>
-    <None Update="Types\FixedSizeSortedArray\FixedSizeSortedArray.tt">
-      <Generator>TextTemplatingFileGenerator</Generator>
-      <LastGenOutput>FixedSizeSortedArray.cs</LastGenOutput>
-    </None>
     <None Update="Types\SpanTuples\SpanTuple.tt">
       <Generator>TextTemplatingFileGenerator</Generator>
       <LastGenOutput>SpanTuple.cs</LastGenOutput>

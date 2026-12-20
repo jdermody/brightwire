@@ -3,7 +3,12 @@
 <#@ import namespace="System.Linq" #>
 <#@ import namespace="System.Text" #>
 <#@ import namespace="System.Collections.Generic" #>
+<#@ parameter name="MaxArraySize" type="System.Int32" value="32" #>
 <#@ output extension=".cs" #>
+<#
+    // dotnet-t4 does not apply the parameter's default value, so fall back to 32 when it was not supplied
+    var maxArraySize = MaxArraySize > 0 ? MaxArraySize : 32;
+#>
 using System;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -14,21 +19,33 @@ using System.Linq;
 
 namespace BrightData.Types
 {
-<# for(var i = 1; i <= 32; i++) { #>
+<#
+    // A single body below is emitted once per size for each sort order, so the ascending and
+    // descending structs can never drift apart.
+    for (var size = 1; size <= maxArraySize; size++) {
+        foreach (var descending in new[] { false, true }) {
+            var order = descending ? "Descending" : "Ascending";
+            var orderDoc = descending ? "descending" : "ascending";
+            var insertMethod = descending ? "InsertIntoDescending" : "InsertIntoAscending";
+            // positions of the smallest / largest weight for this sort order
+            var minWeightPos = descending ? "_size - 1" : "0";
+            var maxWeightPos = descending ? "0" : "_size - 1";
+            var betterWeightDoc = descending ? "larger" : "smaller";
+#>
     /// <summary>
-    /// Fixed size sorted array of values and weights (max <#= i #> elements)
-    /// that is sorted in ascending order based on each weight
+    /// Fixed size sorted array of values and weights (max <#= size #> elements)
+    /// that is sorted in <#= orderDoc #> order based on each weight
     /// </summary>
     /// <typeparam name="V">Type of value to store</typeparam>
     /// <typeparam name="W">Type of weight that will be used to sort</typeparam>
-    public record struct FixedSizeSortedAscending<#= i #>Array<V, W>() : IFixedSizeSortedArray<V, W>
+    public record struct FixedSizeSorted<#= order #><#= size #>Array<V, W>() : IFixedSizeSortedArray<V, W>
         where V : IComparable<V>
         where W : unmanaged, INumber<W>, IMinMaxValue<W>
     {
         /// <summary>
         /// Max size of the array
         /// </summary>
-        public const int MaxSize = <#= i #>;
+        public const int MaxSize = <#= size #>;
         readonly byte IFixedSizeSortedArray<V, W>.MaxSize => MaxSize;
 
         [InlineArray(MaxSize)]
@@ -61,24 +78,44 @@ namespace BrightData.Types
         public ReadOnlySpan<W> Weights => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), _size);
 
         /// <summary>
-        /// The smallest weight
+        /// The smallest weight (W.MaxValue when the array is empty)
         /// </summary>
-        public W MinWeight => _size > 0 ? Weights[0] : W.MaxValue;
+        public W MinWeight => _size > 0 ? Weights[<#= minWeightPos #>] : W.MaxValue;
 
         /// <summary>
-        /// The largest weight
+        /// The largest weight (W.MinValue when the array is empty)
         /// </summary>
-        public W MaxWeight => _size > 0 ? Weights[_size - 1] : W.MinValue;
+        public W MaxWeight => _size > 0 ? Weights[<#= maxWeightPos #>] : W.MinValue;
 
         /// <summary>
-        /// The value with the smallest weight
+        /// Tries to get the value with the smallest weight
         /// </summary>
-        public V? MinValue => _size > 0 ? Values[0] : default;
+        /// <param name="value">The value with the smallest weight, if the array is not empty</param>
+        /// <returns>True if the array contains at least one element</returns>
+        public bool TryGetMinValue(out V value)
+        {
+            if (_size > 0) {
+                value = Values[<#= minWeightPos #>];
+                return true;
+            }
+            value = default!;
+            return false;
+        }
 
         /// <summary>
-        /// The value with the largest weight
+        /// Tries to get the value with the largest weight
         /// </summary>
-        public V? MaxValue => _size > 0 ? Values[_size - 1] : default;
+        /// <param name="value">The value with the largest weight, if the array is not empty</param>
+        /// <returns>True if the array contains at least one element</returns>
+        public bool TryGetMaxValue(out V value)
+        {
+            if (_size > 0) {
+                value = Values[<#= maxWeightPos #>];
+                return true;
+            }
+            value = default!;
+            return false;
+        }
 
         /// <summary>
         /// Returns a value and weight
@@ -107,7 +144,9 @@ namespace BrightData.Types
         }
 
         /// <summary>
-        /// Tries to add a new element - will succeed if there aren't already max elements with a smaller weight
+        /// Tries to add a new element - will succeed if there aren't already max elements with a <#= betterWeightDoc #> weight.
+        /// When the array is full, an element whose weight equals the worst stored weight (<#= descending ? "smallest" : "largest" #>)
+        /// is rejected even when <paramref name="enforceUnique"/> is false - the element first stored at that weight is kept.
         /// </summary>
         /// <param name="value">Value to add</param>
         /// <param name="weight">Weight to add</param>
@@ -117,7 +156,7 @@ namespace BrightData.Types
         {
             var values = MemoryMarshal.CreateSpan(ref Unsafe.As<ValueArray, V>(ref Unsafe.AsRef(ref _values)), MaxSize);
             var weights = MemoryMarshal.CreateSpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), MaxSize);
-            var ret = SortedArrayHelper.InsertIntoAscending(enforceUnique, _size, MaxSize, value, weight, values, weights);
+            var ret = SortedArrayHelper.<#= insertMethod #>(enforceUnique, _size, MaxSize, value, weight, values, weights);
             if(ret && _size < MaxSize)
                 ++_size;
             return ret;
@@ -127,6 +166,7 @@ namespace BrightData.Types
         /// Removes an element from the array
         /// </summary>
         /// <param name="index">Index of element to remove</param>
+        /// <returns>The value that was removed</returns>
         /// <exception cref="ArgumentOutOfRangeException"></exception>
         public V RemoveAt(byte index)
         {
@@ -136,6 +176,9 @@ namespace BrightData.Types
             var weights = MemoryMarshal.CreateSpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), _size);
             var ret = values[index];
             SortedArrayHelper.RemoveAt(index, values, weights);
+            // zero the vacated trailing slot so that removed values (which may be reference types) don't stay alive
+            values[_size - 1] = default!;
+            weights[_size - 1] = default;
             --_size;
             return ret;
         }
@@ -143,7 +186,15 @@ namespace BrightData.Types
         /// <summary>
         /// Clears the array, removing all elements
         /// </summary>
-        public void Clear() => _size = 0;
+        public void Clear()
+        {
+            var values = MemoryMarshal.CreateSpan(ref Unsafe.As<ValueArray, V>(ref Unsafe.AsRef(ref _values)), MaxSize);
+            var weights = MemoryMarshal.CreateSpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), MaxSize);
+            // zero every slot (not just the active ones) so that values which may be reference types don't stay alive
+            values.Clear();
+            weights.Clear();
+            _size = 0;
+        }
 
         /// <summary>
         /// Checks if the array contains the specified value
@@ -158,156 +209,51 @@ namespace BrightData.Types
             return false;
         }
 
-        /// <inheritdoc />
-        public override string ToString() => string.Join(", ", Elements.Select(x => $"{x.Value}|{x.Weight}"));
-    }
-
-    /// <summary>
-    /// Fixed size sorted array of values and weights (max <#= i #> elements)
-    /// that is sorted in descending order based on each weight
-    /// </summary>
-    /// <typeparam name="V">Type of value to store</typeparam>
-    /// <typeparam name="W">Type of weight that will be used to sort</typeparam>
-    public record struct FixedSizeSortedDescending<#= i #>Array<V, W>() : IFixedSizeSortedArray<V, W>
-        where V : IComparable<V>
-        where W : unmanaged, INumber<W>, IMinMaxValue<W>
-    {
         /// <summary>
-        /// Max size of the array
+        /// Checks whether two arrays hold the same values and weights in the same order
         /// </summary>
-        public const int MaxSize = <#= i #>;
-        readonly byte IFixedSizeSortedArray<V, W>.MaxSize => MaxSize;
-
-        [InlineArray(MaxSize)]
-        internal struct ValueArray
+        /// <param name="other">Array to compare with</param>
+        /// <returns>True if the arrays are equal</returns>
+        public bool Equals(FixedSizeSorted<#= order #><#= size #>Array<V, W> other)
         {
-            public V _element0;
-        }
-        [InlineArray(MaxSize)]
-        internal struct WeightArray
-        {
-            public W _element0;
-        }
-        ValueArray _values = new();
-        WeightArray _weights = new();
-        byte _size = 0;
-
-        /// <summary>
-        /// Current number of elements
-        /// </summary>
-        public readonly byte Size => _size;
-
-        /// <summary>
-        /// Sorted list of values
-        /// </summary>
-        public ReadOnlySpan<V> Values => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<ValueArray, V>(ref Unsafe.AsRef(ref _values)), _size);
-
-        /// <summary>
-        /// Sorted list of weights
-        /// </summary>
-        public ReadOnlySpan<W> Weights => MemoryMarshal.CreateReadOnlySpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), _size);
-
-        /// <summary>
-        /// The smallest weight
-        /// </summary>
-        public W MinWeight => _size > 0 ? Weights[_size - 1] : W.MaxValue;
-
-        /// <summary>
-        /// The largest weight
-        /// </summary>
-        public W MaxWeight => _size > 0 ? Weights[0] : W.MinValue;
-
-        /// <summary>
-        /// The value with the smallest weight
-        /// </summary>
-        public V? MinValue => _size > 0 ? Values[_size - 1] : default;
-
-        /// <summary>
-        /// The value with the largest weight
-        /// </summary>
-        public V? MaxValue => _size > 0 ? Values[0] : default;
-
-        /// <summary>
-        /// Returns a value and weight
-        /// </summary>
-        /// <param name="index">Index to return</param>
-        public (V Value, W Weight) this[uint index]
-        {
-            get
-            {
-                if (index < Size)
-                    return (Values[(int)index], Weights[(int)index]);
-                throw new ArgumentOutOfRangeException(nameof(index));
+            if (_size != other._size)
+                return false;
+            var values = Values;
+            var otherValues = other.Values;
+            var weights = Weights;
+            var otherWeights = other.Weights;
+            for (var i = 0; i < _size; i++) {
+                if (!EqualityComparer<V>.Default.Equals(values[i], otherValues[i]))
+                    return false;
+                if (!EqualityComparer<W>.Default.Equals(weights[i], otherWeights[i]))
+                    return false;
             }
+            return true;
         }
 
         /// <summary>
-        /// Enumerates the values and weights
+        /// Computes a hash code from the values and weights currently stored in the array
         /// </summary>
-        public IEnumerable<(V Value, W Weight)> Elements
+        /// <returns>A hash code for the array contents</returns>
+        public override int GetHashCode()
         {
-            get
-            {
-                for (byte i = 0; i < Size; i++)
-                    yield return this[i];
+            var hash = new HashCode();
+            hash.Add(_size);
+            var values = Values;
+            var weights = Weights;
+            for (var i = 0; i < _size; i++) {
+                hash.Add(values[i]);
+                hash.Add(weights[i]);
             }
-        }
-
-        /// <summary>
-        /// Tries to add a new element - will succeed if there aren't already max elements with a higher weight
-        /// </summary>
-        /// <param name="value">Value to add</param>
-        /// <param name="weight">Weight to add</param>
-        /// <param name="enforceUnique">True if elements should be unique - will return false if the value and weight already exists</param>
-        /// <returns>True if the element was added</returns>
-        public bool TryAdd(V value, W weight, bool enforceUnique = true)
-        {
-            var values = MemoryMarshal.CreateSpan(ref Unsafe.As<ValueArray, V>(ref Unsafe.AsRef(ref _values)), MaxSize);
-            var weights = MemoryMarshal.CreateSpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), MaxSize);
-            var ret = SortedArrayHelper.InsertIntoDescending(enforceUnique, _size, MaxSize, value, weight, values, weights);
-            if(ret && _size < MaxSize)
-                ++_size;
-            return ret;
-        }
-
-        /// <summary>
-        /// Removes an element from the array
-        /// </summary>
-        /// <param name="index">Index of element to remove</param>
-        /// <exception cref="ArgumentOutOfRangeException"></exception>
-        public V RemoveAt(byte index)
-        {
-            if(index >= _size)
-                throw new ArgumentOutOfRangeException(nameof(index));
-            var values = MemoryMarshal.CreateSpan(ref Unsafe.As<ValueArray, V>(ref Unsafe.AsRef(ref _values)), _size);
-            var weights = MemoryMarshal.CreateSpan(ref Unsafe.As<WeightArray, W>(ref Unsafe.AsRef(ref _weights)), _size);
-            var ret = values[index];
-            SortedArrayHelper.RemoveAt(index, values, weights);
-            --_size;
-            return ret;
-        }
-
-        /// <summary>
-        /// Clears the array, removing all elements
-        /// </summary>
-        public void Clear() => _size = 0;
-
-        /// <summary>
-        /// Checks if the array contains the specified value
-        /// </summary>
-        /// <param name="value">Value to search for</param>
-        /// <returns>True if the value exists in the array</returns>
-        public bool Contains(V value)
-        {
-            for (byte i = 0; i < Size; i++)
-                if (Values[i].CompareTo(value) == 0)
-                    return true;
-            return false;
+            return hash.ToHashCode();
         }
 
         /// <inheritdoc />
         public override string ToString() => string.Join(", ", Elements.Select(x => $"{x.Value}|{x.Weight}"));
     }
 
-<# } #>
+<#
+        }
+    }
+#>
 }

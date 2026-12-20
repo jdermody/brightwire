@@ -10,7 +10,7 @@ namespace BrightData.LinearAlgebra.ReadOnly
     /// the hash code combines the shape dimensions with the values.
     /// </summary>
     /// <remarks>
-    /// Values are normalised when hashing so that the hash code stays consistent with <see cref="Equals"/>:
+    /// Values are normalised when hashing so that the hash code stays consistent with <see cref="Equals(TT?)"/>:
     /// negative zero is hashed as positive zero (equality uses the equality operator, where 0 == -0), and NaN is
     /// hashed as the canonical NaN (any NaN value equals any other).
     /// Spans are obtained via GetSpan so that wrapper backed tensors (for example matrices sliced from a 3D tensor)

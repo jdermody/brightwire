@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using BrightData.Buffer;
 using System.Runtime.InteropServices;
 using System.Runtime.CompilerServices;
@@ -12,7 +12,7 @@ namespace BrightData.Types
 	public static class SingleTypeSpanTuple
 	{
 		/// <summary>
-		/// Creates a span of tuples (size 2)
+		/// Creates a tuple of spans (size 2)
 		/// </summary>
 		public static SingleTypeSpanTuple2<ST> Create<ST>(Span<ST> item1, Span<ST> item2) where ST: unmanaged
 		{
@@ -22,7 +22,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 3)
+		/// Creates a tuple of spans (size 3)
 		/// </summary>
 		public static SingleTypeSpanTuple3<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3) where ST: unmanaged
 		{
@@ -33,7 +33,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 4)
+		/// Creates a tuple of spans (size 4)
 		/// </summary>
 		public static SingleTypeSpanTuple4<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4) where ST: unmanaged
 		{
@@ -45,7 +45,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 5)
+		/// Creates a tuple of spans (size 5)
 		/// </summary>
 		public static SingleTypeSpanTuple5<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5) where ST: unmanaged
 		{
@@ -58,7 +58,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 6)
+		/// Creates a tuple of spans (size 6)
 		/// </summary>
 		public static SingleTypeSpanTuple6<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6) where ST: unmanaged
 		{
@@ -72,7 +72,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 7)
+		/// Creates a tuple of spans (size 7)
 		/// </summary>
 		public static SingleTypeSpanTuple7<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7) where ST: unmanaged
 		{
@@ -87,7 +87,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 8)
+		/// Creates a tuple of spans (size 8)
 		/// </summary>
 		public static SingleTypeSpanTuple8<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7, Span<ST> item8) where ST: unmanaged
 		{
@@ -103,7 +103,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 9)
+		/// Creates a tuple of spans (size 9)
 		/// </summary>
 		public static SingleTypeSpanTuple9<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7, Span<ST> item8, Span<ST> item9) where ST: unmanaged
 		{
@@ -120,7 +120,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 10)
+		/// Creates a tuple of spans (size 10)
 		/// </summary>
 		public static SingleTypeSpanTuple10<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7, Span<ST> item8, Span<ST> item9, Span<ST> item10) where ST: unmanaged
 		{
@@ -138,7 +138,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 11)
+		/// Creates a tuple of spans (size 11)
 		/// </summary>
 		public static SingleTypeSpanTuple11<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7, Span<ST> item8, Span<ST> item9, Span<ST> item10, Span<ST> item11) where ST: unmanaged
 		{
@@ -157,7 +157,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a span of tuples (size 12)
+		/// Creates a tuple of spans (size 12)
 		/// </summary>
 		public static SingleTypeSpanTuple12<ST> Create<ST>(Span<ST> item1, Span<ST> item2, Span<ST> item3, Span<ST> item4, Span<ST> item5, Span<ST> item6, Span<ST> item7, Span<ST> item8, Span<ST> item9, Span<ST> item10, Span<ST> item11, Span<ST> item12) where ST: unmanaged
 		{
@@ -212,7 +212,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -260,7 +260,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -317,7 +317,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -383,7 +383,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -458,7 +458,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -542,7 +542,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -635,7 +635,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -737,7 +737,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -848,7 +848,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -968,7 +968,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1097,7 +1097,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1120,7 +1120,7 @@ namespace BrightData.Types
 	public static class ReadOnlySingleTypeSpanTuple
 	{
 		/// <summary>
-		/// Creates a read only span of tuples (size 2)
+		/// Creates a read only tuple of spans (size 2)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple2<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2) where ST: unmanaged
 		{
@@ -1130,7 +1130,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 3)
+		/// Creates a read only tuple of spans (size 3)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple3<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3) where ST: unmanaged
 		{
@@ -1141,7 +1141,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 4)
+		/// Creates a read only tuple of spans (size 4)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple4<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4) where ST: unmanaged
 		{
@@ -1153,7 +1153,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 5)
+		/// Creates a read only tuple of spans (size 5)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple5<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5) where ST: unmanaged
 		{
@@ -1166,7 +1166,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 6)
+		/// Creates a read only tuple of spans (size 6)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple6<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6) where ST: unmanaged
 		{
@@ -1180,7 +1180,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 7)
+		/// Creates a read only tuple of spans (size 7)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple7<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7) where ST: unmanaged
 		{
@@ -1195,7 +1195,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 8)
+		/// Creates a read only tuple of spans (size 8)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple8<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7, ReadOnlySpan<ST> item8) where ST: unmanaged
 		{
@@ -1211,7 +1211,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 9)
+		/// Creates a read only tuple of spans (size 9)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple9<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7, ReadOnlySpan<ST> item8, ReadOnlySpan<ST> item9) where ST: unmanaged
 		{
@@ -1228,7 +1228,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 10)
+		/// Creates a read only tuple of spans (size 10)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple10<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7, ReadOnlySpan<ST> item8, ReadOnlySpan<ST> item9, ReadOnlySpan<ST> item10) where ST: unmanaged
 		{
@@ -1246,7 +1246,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 11)
+		/// Creates a read only tuple of spans (size 11)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple11<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7, ReadOnlySpan<ST> item8, ReadOnlySpan<ST> item9, ReadOnlySpan<ST> item10, ReadOnlySpan<ST> item11) where ST: unmanaged
 		{
@@ -1265,7 +1265,7 @@ namespace BrightData.Types
 			);
 		}
 		/// <summary>
-		/// Creates a read only span of tuples (size 12)
+		/// Creates a read only tuple of spans (size 12)
 		/// </summary>
 		public static ReadOnlySingleTypeSpanTuple12<ST> Create<ST>(ReadOnlySpan<ST> item1, ReadOnlySpan<ST> item2, ReadOnlySpan<ST> item3, ReadOnlySpan<ST> item4, ReadOnlySpan<ST> item5, ReadOnlySpan<ST> item6, ReadOnlySpan<ST> item7, ReadOnlySpan<ST> item8, ReadOnlySpan<ST> item9, ReadOnlySpan<ST> item10, ReadOnlySpan<ST> item11, ReadOnlySpan<ST> item12) where ST: unmanaged
 		{
@@ -1308,19 +1308,19 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item2 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1354,13 +1354,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item3 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1368,7 +1361,14 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1409,14 +1409,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item4 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1425,7 +1417,15 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1473,15 +1473,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item5 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1491,7 +1482,16 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1546,16 +1546,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item6 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1566,7 +1556,17 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1628,17 +1628,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item7 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1650,7 +1639,18 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1719,18 +1719,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item8 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-			Item8.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1743,7 +1731,19 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+			Item8.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1819,19 +1819,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item9 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-			Item8.Length * Unsafe.SizeOf<ST>(),
-			Item9.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1845,7 +1832,20 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+			Item8.Length * Unsafe.SizeOf<ST>(),
+			Item9.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -1928,20 +1928,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item10 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-			Item8.Length * Unsafe.SizeOf<ST>(),
-			Item9.Length * Unsafe.SizeOf<ST>(),
-			Item10.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -1956,7 +1942,21 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+			Item8.Length * Unsafe.SizeOf<ST>(),
+			Item9.Length * Unsafe.SizeOf<ST>(),
+			Item10.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -2046,21 +2046,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item11 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-			Item8.Length * Unsafe.SizeOf<ST>(),
-			Item9.Length * Unsafe.SizeOf<ST>(),
-			Item10.Length * Unsafe.SizeOf<ST>(),
-			Item11.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -2076,7 +2061,22 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+			Item8.Length * Unsafe.SizeOf<ST>(),
+			Item9.Length * Unsafe.SizeOf<ST>(),
+			Item10.Length * Unsafe.SizeOf<ST>(),
+			Item11.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -2173,22 +2173,6 @@ namespace BrightData.Types
 		public ReadOnlySpan<ST> Item12 { get; }
 
 		/// <inheritdoc />
-		public int[] ByteSizes => [
-			Item1.Length * Unsafe.SizeOf<ST>(),
-			Item2.Length * Unsafe.SizeOf<ST>(),
-			Item3.Length * Unsafe.SizeOf<ST>(),
-			Item4.Length * Unsafe.SizeOf<ST>(),
-			Item5.Length * Unsafe.SizeOf<ST>(),
-			Item6.Length * Unsafe.SizeOf<ST>(),
-			Item7.Length * Unsafe.SizeOf<ST>(),
-			Item8.Length * Unsafe.SizeOf<ST>(),
-			Item9.Length * Unsafe.SizeOf<ST>(),
-			Item10.Length * Unsafe.SizeOf<ST>(),
-			Item11.Length * Unsafe.SizeOf<ST>(),
-			Item12.Length * Unsafe.SizeOf<ST>(),
-		];
-
-		/// <inheritdoc />
 		public int[] Sizes => [
 			Item1.Length,
 			Item2.Length,
@@ -2205,7 +2189,23 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public int[] ByteSizes => [
+			Item1.Length * Unsafe.SizeOf<ST>(),
+			Item2.Length * Unsafe.SizeOf<ST>(),
+			Item3.Length * Unsafe.SizeOf<ST>(),
+			Item4.Length * Unsafe.SizeOf<ST>(),
+			Item5.Length * Unsafe.SizeOf<ST>(),
+			Item6.Length * Unsafe.SizeOf<ST>(),
+			Item7.Length * Unsafe.SizeOf<ST>(),
+			Item8.Length * Unsafe.SizeOf<ST>(),
+			Item9.Length * Unsafe.SizeOf<ST>(),
+			Item10.Length * Unsafe.SizeOf<ST>(),
+			Item11.Length * Unsafe.SizeOf<ST>(),
+			Item12.Length * Unsafe.SizeOf<ST>(),
+		];
+
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<ST, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<ST, T>(Item2), 1);
@@ -2756,7 +2756,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -2764,7 +2764,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 2) of read only spans, each item 
+	/// A tuple (size 2) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple2<T1, T2> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -2798,12 +2798,8 @@ namespace BrightData.Types
 			Item2.Length * Unsafe.SizeOf<T2>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -2854,7 +2850,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -2863,7 +2859,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 3) of read only spans, each item 
+	/// A tuple (size 3) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple3<T1, T2, T3> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -2906,12 +2902,8 @@ namespace BrightData.Types
 			Item3.Length * Unsafe.SizeOf<T3>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -2972,7 +2964,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -2982,7 +2974,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 4) of read only spans, each item 
+	/// A tuple (size 4) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple4<T1, T2, T3, T4> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3034,12 +3026,8 @@ namespace BrightData.Types
 			Item4.Length * Unsafe.SizeOf<T4>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3110,7 +3098,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3121,7 +3109,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 5) of read only spans, each item 
+	/// A tuple (size 5) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple5<T1, T2, T3, T4, T5> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3182,12 +3170,8 @@ namespace BrightData.Types
 			Item5.Length * Unsafe.SizeOf<T5>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3268,7 +3252,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3280,7 +3264,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 6) of read only spans, each item 
+	/// A tuple (size 6) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple6<T1, T2, T3, T4, T5, T6> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3350,12 +3334,8 @@ namespace BrightData.Types
 			Item6.Length * Unsafe.SizeOf<T6>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3446,7 +3426,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3459,7 +3439,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 7) of read only spans, each item 
+	/// A tuple (size 7) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple7<T1, T2, T3, T4, T5, T6, T7> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3538,12 +3518,8 @@ namespace BrightData.Types
 			Item7.Length * Unsafe.SizeOf<T7>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3644,7 +3620,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3658,7 +3634,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 8) of read only spans, each item 
+	/// A tuple (size 8) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple8<T1, T2, T3, T4, T5, T6, T7, T8> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3746,12 +3722,8 @@ namespace BrightData.Types
 			Item8.Length * Unsafe.SizeOf<T8>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3862,7 +3834,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -3877,7 +3849,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 9) of read only spans, each item 
+	/// A tuple (size 9) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple9<T1, T2, T3, T4, T5, T6, T7, T8, T9> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -3974,12 +3946,8 @@ namespace BrightData.Types
 			Item9.Length * Unsafe.SizeOf<T9>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4100,7 +4068,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4116,7 +4084,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 10) of read only spans, each item 
+	/// A tuple (size 10) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple10<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -4222,12 +4190,8 @@ namespace BrightData.Types
 			Item10.Length * Unsafe.SizeOf<T10>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4358,7 +4322,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4375,7 +4339,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 11) of read only spans, each item 
+	/// A tuple (size 11) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple11<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -4490,12 +4454,8 @@ namespace BrightData.Types
 			Item11.Length * Unsafe.SizeOf<T11>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4636,7 +4596,7 @@ namespace BrightData.Types
 		];
 
 		/// <inheritdoc />
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4654,7 +4614,7 @@ namespace BrightData.Types
 	}
 
 	/// <summary>
-	/// A tuple (size 12) of read only spans, each item 
+	/// A tuple (size 12) of read only spans, each with a different type
 	/// </summary>
 	public readonly ref struct ReadOnlyMultiTypeSpanTuple12<T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12> : IAmTupleOfSpans
 		where T1: unmanaged
@@ -4778,12 +4738,8 @@ namespace BrightData.Types
 			Item12.Length * Unsafe.SizeOf<T12>(),
 		];
 
-		/// <summary>
-		/// Casts each item to T and then invokes a callback on the new span
-		/// </summary>
-		/// <typeparam name="T">Type to cast to</typeparam>
-		/// <param name="callback">Callback to invoke for each item</param>
-		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged 
+		/// <inheritdoc />
+		public void ForEach<T>(ForEachSpanCallback<T> callback) where T: unmanaged
 		{
 			callback(MemoryMarshal.Cast<T1, T>(Item1), 0);
 			callback(MemoryMarshal.Cast<T2, T>(Item2), 1);
@@ -4813,7 +4769,10 @@ namespace BrightData
 			where T2: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(2 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 2 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 2 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>()
@@ -4828,7 +4787,10 @@ namespace BrightData
 			where T3: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(3 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 3 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 3 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4845,7 +4807,10 @@ namespace BrightData
 			where T4: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(4 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 4 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 4 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4864,7 +4829,10 @@ namespace BrightData
 			where T5: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(5 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 5 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 5 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4885,7 +4853,10 @@ namespace BrightData
 			where T6: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(6 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 6 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 6 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4908,7 +4879,10 @@ namespace BrightData
 			where T7: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(7 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 7 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 7 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4933,7 +4907,10 @@ namespace BrightData
 			where T8: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(8 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 8 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 8 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4960,7 +4937,10 @@ namespace BrightData
 			where T9: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(9 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 9 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 9 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -4989,7 +4969,10 @@ namespace BrightData
 			where T10: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(10 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 10 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 10 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -5020,7 +5003,10 @@ namespace BrightData
 			where T11: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(11 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 11 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 11 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),
@@ -5053,7 +5039,10 @@ namespace BrightData
 			where T12: unmanaged
 		{
 			var span = data.Span;
-            var header = span[..(12 * BlockHeader.StructSize)].Cast<byte, BlockHeader>();
+			var headerSize = 12 * BlockHeader.StructSize;
+			if(span.Length < headerSize)
+				throw new ArgumentException("Data is too small to contain " + 12 + " block headers.", nameof(data));
+			var header = span[..headerSize].Cast<byte, BlockHeader>();
 			return (
 				header[0].Get(data).Cast<byte, T1>(),
 				header[1].Get(data).Cast<byte, T2>(),

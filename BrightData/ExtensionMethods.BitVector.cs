@@ -11,8 +11,12 @@ namespace BrightData
         /// <summary>
         /// Returns all contiguous ranges of set bits
         /// </summary>
-        public static IEnumerable<Range> GetContiguousRanges<T>(this T vector) where T: IBitVector
+        /// <remarks>
+        /// Ranges are computed eagerly when this method is called.
+        /// </remarks>
+        public static IEnumerable<Range> GetContiguousRanges<T>(this T vector) where T: IBitVector, allows ref struct
         {
+            var ranges = new List<Range>();
             var inRange = false;
             var start = -1;
             for (var i = 0; i < vector.Size; i++) {
@@ -22,13 +26,14 @@ namespace BrightData
                     inRange = true;
                     start = i;
                 }else if (inRange) {
-                    yield return new Range(start, i);
+                    ranges.Add(new Range(start, i));
                     inRange = false;
                     start = -1;
                 }
             }
             if (start >= 0)
-                yield return new Range(start, (int)vector.Size);
+                ranges.Add(new Range(start, (int)vector.Size));
+            return ranges;
         }
 
         /// <summary>

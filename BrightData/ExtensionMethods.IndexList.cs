@@ -17,8 +17,11 @@ namespace BrightData
         public static IndexList CreateIndexList(this BrightDataContext _, BinaryReader reader)
         {
             var len = reader.ReadInt32();
+            if (len < 0)
+                throw new InvalidDataException($"Invalid index list length: {len}");
+            // the array is freshly allocated, so it can be adopted without a defensive copy
             var array = reader.BaseStream.ReadArray<uint>(len);
-            return IndexList.Create(array);
+            return new IndexList((ReadOnlyMemory<uint>)array);
         }
 
         /// <summary>
@@ -29,6 +32,8 @@ namespace BrightData
         public static WeightedIndexList CreateWeightedIndexList(this BrightDataContext _, BinaryReader reader)
         {
             var len = reader.ReadInt32();
+            if (len < 0)
+                throw new InvalidDataException($"Invalid weighted index list length: {len}");
             var ret = reader.BaseStream.ReadArray<WeightedIndexList.Item>(len);
             return WeightedIndexList.Create(ret);
         }

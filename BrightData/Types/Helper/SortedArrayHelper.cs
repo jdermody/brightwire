@@ -9,6 +9,23 @@ namespace BrightData.Types.Helper
     /// </summary>
     internal static class SortedArrayHelper
     {
+        /// <summary>
+        /// Inserts a value into the sorted run formed by the first <paramref name="currSize"/> elements
+        /// of <paramref name="values"/>, keeping the run ordered by <see cref="IHaveSingleIndex.Index"/>.
+        /// </summary>
+        /// <typeparam name="V">Type of value to store</typeparam>
+        /// <param name="currSize">Number of elements currently forming the sorted run</param>
+        /// <param name="value">The value to insert</param>
+        /// <param name="values">
+        /// Span with at least <c>currSize + 1</c> slots. The slot at index <c>currSize</c> acts as the
+        /// spare destination for the shuffle (callers typically append <paramref name="value"/> to the
+        /// underlying collection first, then pass the full span with the old count as
+        /// <paramref name="currSize"/>); it is always overwritten.
+        /// </param>
+        /// <remarks>
+        /// Duplicate indices are allowed: a value whose index equals an existing index is inserted
+        /// after the existing element.
+        /// </remarks>
         internal static void InsertIndexed<V>(uint currSize, V value, Span<V> values)
             where V : unmanaged, IHaveSingleIndex
         {
@@ -32,18 +49,32 @@ namespace BrightData.Types.Helper
             }
 
             if (insertPosition != size) {
-                // shuffle to make room
+                // shuffle to make room; the shuffle overwrites the spare slot at index currSize
                 var vf = values[insertPosition..size];
                 vf.CopyTo(values.Slice(insertPosition+1, vf.Length));
-                //for (var i = size - 1; i >= insertPosition; i--) {
-                //    values[i + 1] = values[i];
-                //}
             }
 
             // insert the item
             values[insertPosition] = value;
         }
 
+        /// <summary>
+        /// Inserts a value and weight into an ascending sorted pair of arrays, keeping both ordered by weight.
+        /// </summary>
+        /// <typeparam name="V">Type of value to store</typeparam>
+        /// <typeparam name="W">Type of weight to sort by</typeparam>
+        /// <param name="enforceUnique">True to reject the element if an element with the same value and weight already exists</param>
+        /// <param name="currSize">Number of elements currently stored</param>
+        /// <param name="maxSize">Maximum number of elements the arrays can hold</param>
+        /// <param name="value">The value to insert</param>
+        /// <param name="weight">The weight to insert</param>
+        /// <param name="values">Span of values with at least <paramref name="maxSize"/> slots</param>
+        /// <param name="weights">Span of weights with at least <paramref name="maxSize"/> slots</param>
+        /// <returns>True if the element was inserted</returns>
+        /// <remarks>
+        /// Weights must not be NaN: every comparison involving NaN is false, which would silently break
+        /// the sorted invariant and the binary search.
+        /// </remarks>
         internal static bool InsertIntoAscending<V, W>(bool enforceUnique, uint currSize, uint maxSize, V value, W weight, Span<V> values, Span<W> weights)
             where V : IComparable<V>
             where W : unmanaged, INumber<W>, IMinMaxValue<W>
@@ -51,11 +82,15 @@ namespace BrightData.Types.Helper
             var size = (int)currSize;
             var isFull = size == maxSize;
 
-            // check to see if it should be inserted
+            // check to see if it should be inserted - when the array is full, the incoming weight must be
+            // strictly better (smaller) than the worst stored weight; an equal weight is rejected even when
+            // enforceUnique is false, so the element first stored at that weight is kept
             if (isFull && weights[size - 1] <= weight)
                 return false;
 
-            // special case for size 1
+            // special case for size 1: with a single slot there is nothing to search or shuffle. The full
+            // check above has already rejected any weight that is not strictly better than the stored one,
+            // so an equal value+weight pair can never reach here - the incoming element simply replaces it
             if (maxSize == 1) {
                 weights[0] = weight;
                 values[0] = value;
@@ -82,17 +117,11 @@ namespace BrightData.Types.Helper
             }
 
             if (enforceUnique) {
-                // check if the same element already exists in the left partition
+                // check if the same element already exists in the left partition; the binary search
+                // guarantees every element at or after insertPosition has a strictly greater weight,
+                // so a duplicate can only exist among the equal-weight elements before it
                 for (var i = insertPosition - 1; i >= 0; i--) {
                     if (weights[i] < weight)
-                        break;
-                    if (values[i].CompareTo(value) == 0)
-                        return false;
-                }
-
-                // check if the same element already exists in the right partition
-                for (var i = insertPosition; i < size; i++) {
-                    if (weights[i] > weight)
                         break;
                     if (values[i].CompareTo(value) == 0)
                         return false;
@@ -100,17 +129,15 @@ namespace BrightData.Types.Helper
             }
 
             if (insertPosition == size) {
-                // there is no room left
+                // there is no room left - defensive only; unreachable when the array is full because
+                // the full check above already rejects any weight that is not strictly better than
+                // the worst stored weight
                 if (isFull)
                     return false;
             }
             else {
                 // shuffle to make room
                 ShiftRight(isFull, insertPosition, size, values, weights);
-                //for (var i = size - (isFull ? 2 : 1); i >= insertPosition; i--) {
-                //    values[i + 1] = values[i];
-                //    weights[i + 1] = weights[i];
-                //}
             }
 
             // insert the item
@@ -119,6 +146,23 @@ namespace BrightData.Types.Helper
             return true;
         }
 
+        /// <summary>
+        /// Inserts a value and weight into a descending sorted pair of arrays, keeping both ordered by weight.
+        /// </summary>
+        /// <typeparam name="V">Type of value to store</typeparam>
+        /// <typeparam name="W">Type of weight to sort by</typeparam>
+        /// <param name="enforceUnique">True to reject the element if an element with the same value and weight already exists</param>
+        /// <param name="currSize">Number of elements currently stored</param>
+        /// <param name="maxSize">Maximum number of elements the arrays can hold</param>
+        /// <param name="value">The value to insert</param>
+        /// <param name="weight">The weight to insert</param>
+        /// <param name="values">Span of values with at least <paramref name="maxSize"/> slots</param>
+        /// <param name="weights">Span of weights with at least <paramref name="maxSize"/> slots</param>
+        /// <returns>True if the element was inserted</returns>
+        /// <remarks>
+        /// Weights must not be NaN: every comparison involving NaN is false, which would silently break
+        /// the sorted invariant and the binary search.
+        /// </remarks>
         internal static bool InsertIntoDescending<V, W>(bool enforceUnique, uint currSize, uint maxSize, V value, W weight, Span<V> values, Span<W> weights)
             where V : IComparable<V>
             where W : unmanaged, INumber<W>, IMinMaxValue<W>
@@ -126,11 +170,15 @@ namespace BrightData.Types.Helper
             var size = (int)currSize;
             var isFull = size == maxSize;
 
-            // check to see if it should be inserted
+            // check to see if it should be inserted - when the array is full, the incoming weight must be
+            // strictly better (larger) than the worst stored weight; an equal weight is rejected even when
+            // enforceUnique is false, so the element first stored at that weight is kept
             if (isFull && weights[size - 1] >= weight)
                 return false;
 
-            // special case for size 1
+            // special case for size 1: with a single slot there is nothing to search or shuffle. The full
+            // check above has already rejected any weight that is not strictly better than the stored one,
+            // so an equal value+weight pair can never reach here - the incoming element simply replaces it
             if (maxSize == 1) {
                 weights[0] = weight;
                 values[0] = value;
@@ -157,17 +205,11 @@ namespace BrightData.Types.Helper
             }
 
             if (enforceUnique) {
-                // check if the same element already exists in the left partition
+                // check if the same element already exists in the left partition; the binary search
+                // guarantees every element at or after insertPosition has a strictly smaller weight,
+                // so a duplicate can only exist among the equal-weight elements before it
                 for (var i = insertPosition - 1; i >= 0; i--) {
                     if (weights[i] > weight)
-                        break;
-                    if (values[i].CompareTo(value) == 0)
-                        return false;
-                }
-
-                // check if the same element already exists in the right partition
-                for (var i = insertPosition; i < size; i++) {
-                    if (weights[i] < weight)
                         break;
                     if (values[i].CompareTo(value) == 0)
                         return false;
@@ -175,17 +217,15 @@ namespace BrightData.Types.Helper
             }
 
             if (insertPosition == size) {
-                // there is no room left
+                // there is no room left - defensive only; unreachable when the array is full because
+                // the full check above already rejects any weight that is not strictly better than
+                // the worst stored weight
                 if (isFull)
                     return false;
             }
             else {
                 // shuffle to make room
                 ShiftRight(isFull, insertPosition, size, values, weights);
-                //for (var i = size - (isFull ? 2 : 1); i >= insertPosition; i--) {
-                //    values[i + 1] = values[i];
-                //    weights[i + 1] = weights[i];
-                //}
             }
 
             // insert the item

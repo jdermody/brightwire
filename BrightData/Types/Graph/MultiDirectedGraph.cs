@@ -10,6 +10,12 @@ namespace BrightData.Types.Graph
     /// <summary>
     /// Mutable directed graph
     /// </summary>
+    /// <remarks>
+    /// This is a value type whose node and edge storage is heap-allocated (pooled), so copying a graph copies
+    /// the references and both copies share the same underlying buffers - mutating one mutates the other. Call
+    /// <see cref="Dispose"/> once when the graph is no longer needed, and do not use or dispose copies after
+    /// disposing, as the shared buffers are returned to the pool.
+    /// </remarks>
     /// <typeparam name="NT">Node type</typeparam>
     /// <typeparam name="ET">Edge type</typeparam>
     public struct MultiDirectedGraph<NT, ET> : IMutableGraphWithEdgeData<NT, ET>, IReadOnlyMultiDirectedGraph<NT, ET>, IDisposable
@@ -64,6 +70,8 @@ namespace BrightData.Types.Graph
         /// <inheritdoc />
         public uint GetInDegree(uint nodeIndex)
         {
+            if (nodeIndex >= Size)
+                throw new ArgumentOutOfRangeException(nameof(nodeIndex), "Node index must be within node range.");
             uint ret = 0;
             foreach(ref readonly var edge in _edges.WrittenSpan)
                 if (edge.ToNodeIndex == nodeIndex)
@@ -74,6 +82,8 @@ namespace BrightData.Types.Graph
         /// <inheritdoc />
         public uint GetOutDegree(uint nodeIndex)
         {
+            if (nodeIndex >= Size)
+                throw new ArgumentOutOfRangeException(nameof(nodeIndex), "Node index must be within node range.");
             uint ret = 0;
             foreach (ref readonly var edge in _edges.WrittenSpan)
                 if (edge.FromNodeIndex == nodeIndex)
@@ -87,12 +97,11 @@ namespace BrightData.Types.Graph
         /// <inheritdoc />
         public void Clear()
         {
-            // Dispose returns the rented pool buffers to the ArrayPool,
-            // then recreate fresh writers to avoid holding onto old memory.
-            _nodes.Dispose();
-            _edges.Dispose();
-            _nodes = new();
-            _edges = new();
+            // Reset both writers in place, keeping the rented buffers for reuse. This matches UndirectedGraph,
+            // which cannot reassign its readonly fields, so the two mutable graphs share consistent Clear
+            // semantics. Use Dispose to return the buffers to the pool when the graph is no longer needed.
+            _nodes.Clear();
+            _edges.Clear();
         }
 
         /// <inheritdoc />
