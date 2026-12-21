@@ -35,9 +35,12 @@ namespace BrightData.Cuda.Helper
 
         public override void CopyToDevice(ReadOnlySpan<float> span, uint targetOffset = 0)
         {
+            if (targetOffset >= Size || span.IsEmpty)
+                return;
+            var count = Math.Min(Size - targetOffset, (uint)span.Length);
             fixed (float* ptr = span)
             {
-                DriverApiNativeMethods.AsynchronousMemcpyV2.cuMemcpyHtoDAsync_v2(DevicePointer + targetOffset * sizeof(float), (IntPtr)ptr, Size * sizeof(float), stream).CheckResult();
+                DriverApiNativeMethods.AsynchronousMemcpyV2.cuMemcpyHtoDAsync_v2(DevicePointer + targetOffset * sizeof(float), (IntPtr)ptr, count * sizeof(float), stream).CheckResult();
             }
         }
 
@@ -55,9 +58,12 @@ namespace BrightData.Cuda.Helper
 
         public override void CopyToHost(ArraySegment<float> target)
         {
+            if (target.Count <= 0 || target.Offset >= Size)
+                return;
             fixed (float* p = &target.Array![0]) {
-                var ptr = p + target.Offset * sizeof(float);
-                DriverApiNativeMethods.AsynchronousMemcpyV2.cuMemcpyDtoHAsync_v2((IntPtr)ptr, DevicePointer, target.Count * sizeof(float), stream).CheckResult();
+                // Host offset is in elements; the device source always starts at 0.
+                var ptr = p + target.Offset;
+                DriverApiNativeMethods.AsynchronousMemcpyV2.cuMemcpyDtoHAsync_v2((IntPtr)ptr, DevicePointer, Math.Min(Size, (uint)target.Count) * sizeof(float), stream).CheckResult();
             }
         }
 

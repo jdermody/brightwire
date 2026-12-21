@@ -12,7 +12,10 @@ namespace BrightData.Cuda
 
         public void Dispose()
         {
-            Release();
+            // Release only the reference(s) this segment owns: owned blocks dispose via
+            // Release, while Offset() views (PtrToMemory) hold a reference only if AddRef
+            // was called on them - disposing an un-referenced view must be a no-op.
+            DeviceMemory.Dispose();
         }
 
         public static bool IsCuda(IReadOnlyNumericSegment<float> segment, [NotNullWhen(true)]out CudaTensorSegment? cudaSegment)

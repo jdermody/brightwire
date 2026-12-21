@@ -11,7 +11,7 @@ namespace ExampleCode.DataTableTrainers
     {
         public async Task<ExecutionGraphModel?> TrainConvolutionalNeuralNetwork(
             uint hiddenLayerSize = 1024,
-            uint numIterations = 20,
+            uint numIterations = 10,
             float trainingRate = 0.1f,
             uint batchSize = 128
         ) {
@@ -57,10 +57,10 @@ namespace ExampleCode.DataTableTrainers
                 ;
             //}
 
-            // lower the learning rate over time
-            engine.LearningContext.ScheduleLearningRate(Convert.ToUInt32(numIterations * 0.75), trainingRate / 2);
+            // drop the learning rate after seven epochs
+            engine.LearningContext.ScheduleLearningRate(8, trainingRate / 4);
 
-            // train the network for twenty iterations, saving the model on each improvement
+            // train the network, saving the model on each improvement
             ExecutionGraphModel? bestGraph = null;
             var testData = trainingData.CloneWith(Test);
             await engine.Train(numIterations, testData, model => {

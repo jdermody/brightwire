@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Concurrent;
+using System.Threading;
 using BrightData.Cuda.CudaToolkit;
 using BrightData.Cuda.CudaToolkit.Types;
 
@@ -11,15 +12,21 @@ namespace BrightData.Cuda.Helper
     public class MemoryPool : IDisposable
     {
         readonly ConcurrentDictionary<uint, ConcurrentStack<CuDevicePtr>> _memoryPool = new();
+        int _disposed;
 
         /// <inheritdoc />
         public void Dispose()
         {
+            // Guard against double disposal - freeing the same device pointer twice is a CUDA error.
+            if (Interlocked.CompareExchange(ref _disposed, 1, 0) != 0)
+                return;
             GC.SuppressFinalize(this);
             foreach (var block in _memoryPool.Values) {
                 foreach (var ptr in block)
                     DriverApiNativeMethods.MemoryManagement.cuMemFree_v2(ptr);
+                block.Clear();
             }
+            _memoryPool.Clear();
         }
 
         /// <summary>

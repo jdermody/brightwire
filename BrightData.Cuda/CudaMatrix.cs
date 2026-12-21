@@ -90,31 +90,48 @@ namespace BrightData.Cuda
         {
             uint size = rows[0].Size, rowCount = RowCount;
             var derivatives = Lap.MultiSoftmaxDerivative(rows);
-            using var singleBlock = Provider.Allocate(size * rowCount);
+            // The returned segments hold AddRef'd views into this block, so they own its
+            // lifetime - the last consumer release recycles it. Disposing the block here
+            // would over-release and recycle it while the last derivative is still in use.
+            var singleBlock = Provider.Allocate(size * rowCount);
             var ret = new INumericSegment<float>[rowCount];
+            var addedRefs = 0;
 
-            for (uint i = 0; i < rowCount; i++) {
-                using var derivative = derivatives[i];
-                var derivativePtr = derivative.Segment.GetDeviceMemoryPtr();
-                var (ptr, stride) = GetRow(i).GetDeviceMemory();
+            try {
+                for (uint i = 0; i < rowCount; i++) {
+                    using var derivative = derivatives[i];
+                    var derivativePtr = derivative.Segment.GetDeviceMemoryPtr();
+                    var (ptr, stride) = GetRow(i).GetDeviceMemory();
 
-                float alpha = 1.0f, beta = 0f;
-                var result = singleBlock.Offset(i * size, size);
-                CudaBlasNativeMethods.cublasSgemv_v2(Provider.Blas,
-                    Operation.NonTranspose,
-                    (int)size,
-                    (int)size,
-                    ref alpha,
-                    derivativePtr.DevicePointer,
-                    (int)size,
-                    ptr.DevicePointer,
-                    (int)stride,
-                    ref beta,
-                    result.DevicePointer,
-                    1
-                ).CheckResult();
-                ret[i] = Lap.CreateCudaTensorSegment(result);
-                result.AddRef();
+                    float alpha = 1.0f, beta = 0f;
+                    var result = singleBlock.Offset(i * size, size);
+                    CudaBlasNativeMethods.cublasSgemv_v2(Provider.Blas,
+                        Operation.NonTranspose,
+                        (int)size,
+                        (int)size,
+                        ref alpha,
+                        derivativePtr.DevicePointer,
+                        (int)size,
+                        ptr.DevicePointer,
+                        (int)stride,
+                        ref beta,
+                        result.DevicePointer,
+                        1
+                    ).CheckResult();
+                    ret[i] = Lap.CreateCudaTensorSegment(result);
+                    result.AddRef();
+                    addedRefs++;
+                }
+            }
+            catch {
+                // Release every AddRef'd view first; the last one drops the root
+                // block's refcount to zero and recycles it. If no view was ever
+                // AddRef'd, consume the block's initial reference ourselves.
+                foreach (var segment in ret)
+                    segment?.Dispose();
+                if (addedRefs == 0)
+                    singleBlock.Release();
+                throw;
             }
 
             return ret;

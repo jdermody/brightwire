@@ -39,7 +39,7 @@ namespace ExampleCode.DataSet
 
         public async Task<ExecutionGraphModel?> TrainConvolutionalNeuralNetwork(
             uint hiddenLayerSize = 1024,
-            uint numIterations = 20,
+            uint numIterations = 10,
             float trainingRate = 0.001f,
             uint batchSize = 128
         )

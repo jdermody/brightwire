@@ -17,9 +17,15 @@ namespace BrightData.Cuda
     public unsafe class CudaProvider : IGpuLinearAlgebraProvider, IHaveBrightDataContext, IDisposable
 	{
         readonly Dictionary<List<(uint X, uint Y)>, ConvolutionsData> _convolutionDataCache = [];
+        // Guards _convolutionDataCache: the provider supports multithreaded use (BindThread)
+        // and a plain Dictionary is not safe for concurrent access.
+        readonly object _convolutionCacheLock = new();
         const int BlockSize = 32;
 		const int N = BlockSize * BlockSize;
         internal const int FloatSize = sizeof(float);
+        // Block size used when the occupancy query fails: sqrt/cbrt of 256 keeps the
+        // matrix/tensor thread blocks within the 1024-thread-per-block hardware limit.
+        const int FallbackBlockSize = 256;
 
         class KernelExecution(CuFunction function, Dim3 block, Dim3 thread)
         {
@@ -187,10 +193,18 @@ namespace BrightData.Cuda
                 var ret = new CudaBlasHandle();
                 if (CudaBlasNativeMethods.cublasCreate_v2(ref ret) != CuBlasStatus.Success)
                     throw new Exception("Unable to create CUDA BLAS");
-                CudaBlasNativeMethods.cublasSetStream_v2(ret, _defaultStream);
-                CudaBlasNativeMethods.cublasSetMathMode(ret, mathMode);
+                // Surface setup failures: a silent SetAtomicsMode failure would break the
+                // determinism guarantee that mode is meant to provide.
+                var setup = CudaBlasNativeMethods.cublasSetStream_v2(ret, _defaultStream);
+                if (setup == CuBlasStatus.Success)
+                    setup = CudaBlasNativeMethods.cublasSetMathMode(ret, mathMode);
                 // deterministic reductions - avoid non-deterministic atomic-based algorithms
-                CudaBlasNativeMethods.cublasSetAtomicsMode(ret, AtomicsMode.NotAllowed);
+                if (setup == CuBlasStatus.Success)
+                    setup = CudaBlasNativeMethods.cublasSetAtomicsMode(ret, AtomicsMode.NotAllowed);
+                if (setup != CuBlasStatus.Success) {
+                    CudaBlasNativeMethods.cublasDestroy_v2(ret);
+                    throw new CudaBlasException(setup);
+                }
                 return ret;
             });
             _solver = new(() => {
@@ -273,9 +287,11 @@ namespace BrightData.Cuda
 		protected virtual void Dispose(bool disposing)
 		{
 			if (disposing && !_disposed) {
-				foreach(var item in _convolutionDataCache)
-					item.Value.Dispose();
-                _convolutionDataCache.Clear();
+                lock (_convolutionCacheLock) {
+                    foreach(var item in _convolutionDataCache)
+                        item.Value.Dispose();
+                    _convolutionDataCache.Clear();
+                }
 
 				if(_blas.IsValueCreated)
                     CudaBlasNativeMethods.cublasDestroy_v2(_blas.Value);
@@ -328,9 +344,12 @@ namespace BrightData.Cuda
 		/// </summary>
 		public long FreeMemory => _cuda.GetFreeDeviceMemorySize();
 
-        static int GetBlockCount(int size, int blockSize)
+        static uint GetBlockCount(uint size, uint blockSize)
 		{
-			return (size / blockSize) + 1;
+            // Ceiling division: never launch more blocks than needed. An extra empty
+            // block would have the FindMinAndMax kernel write FLT_MAX/FLT_MIN sentinels
+            // into the reduction buffers, corrupting the merged min/max result.
+            return size == 0 ? 1 : size / blockSize + (size % blockSize != 0 ? 1u : 0u);
 		}
 
         /// <summary>
@@ -348,10 +367,11 @@ namespace BrightData.Cuda
 			if (result != CuResult.Success) {
 				string errorName = "", errorDesc = "";
 				IntPtr errorNamePtr = IntPtr.Zero, errorDescPtr = IntPtr.Zero;
+				// CUDA returns ANSI (char*) strings - PtrToStringAnsi is the correct marshaller.
 				if (DriverApiNativeMethods.ErrorHandling.cuGetErrorName(result, ref errorNamePtr) == CuResult.Success && errorNamePtr != IntPtr.Zero)
-					errorName = Marshal.PtrToStringUni(errorNamePtr) ?? "Unknown error";
+					errorName = Marshal.PtrToStringAnsi(errorNamePtr) ?? "Unknown error";
 				if(DriverApiNativeMethods.ErrorHandling.cuGetErrorString(result, ref errorDescPtr) == CuResult.Success && errorDescPtr != IntPtr.Zero)
-					errorDesc = Marshal.PtrToStringUni(errorDescPtr) ?? "??";
+					errorDesc = Marshal.PtrToStringAnsi(errorDescPtr) ?? "??";
 					
 				throw new Exception($"{result}: {errorName}-{errorDesc}");
 			}
@@ -361,7 +381,9 @@ namespace BrightData.Cuda
 		{
 			if (!_blockSize.TryGetValue(function, out var data)) {
 				int blockSize = 0, minGridSize = 0;
-				DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				var occupancy = DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				if (occupancy != CuResult.Success || blockSize <= 0)
+					blockSize = FallbackBlockSize;
 				_blockSize.TryAdd(function, data = (blockSize, minGridSize));
 			}
 			var gridSize = (size + data.BlockSize - 1) / data.BlockSize;
@@ -371,7 +393,7 @@ namespace BrightData.Cuda
 
         void InvokeManual(CuFunction function, CuStream* stream, uint size, params object[] param)
 		{
-			var gridSize = GetBlockCount((int)size, N);
+			var gridSize = GetBlockCount(size, N);
 			var execution = KernelModule.CreateExecution(function, gridSize, N);
 			execution.Run(stream is not null ? *stream : _defaultStream, 0, param);
 		}
@@ -380,7 +402,9 @@ namespace BrightData.Cuda
 		{
 			if (!_blockSize.TryGetValue(function, out var data)) {
 				int blockSize = 0, minGridSize = 0;
-				DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				var occupancy = DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				if (occupancy != CuResult.Success || blockSize <= 0)
+					blockSize = FallbackBlockSize;
 				_blockSize.TryAdd(function, data = (Convert.ToInt32(System.Math.Pow(blockSize, 1.0/2)), minGridSize));
 			}
 			var gridSizeRows = (rows + data.BlockSize - 1) / data.BlockSize;
@@ -394,7 +418,9 @@ namespace BrightData.Cuda
 		{
 			if (!_blockSize.TryGetValue(function, out var data)) {
 				int blockSize = 0, minGridSize = 0;
-				DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				var occupancy = DriverApiNativeMethods.Occupancy.cuOccupancyMaxPotentialBlockSize(ref minGridSize, ref blockSize, function, _ => 0, 0, 0);
+				if (occupancy != CuResult.Success || blockSize <= 0)
+					blockSize = FallbackBlockSize;
 				_blockSize.TryAdd(function, data = (Convert.ToInt32(System.Math.Pow(blockSize, 1.0/3)), minGridSize));
 			}
 			var gridSizeRows = (rows + data.BlockSize - 1) / data.BlockSize;
@@ -597,7 +623,7 @@ namespace BrightData.Cuda
             if (size > 0) {
                 var ptr = a;
                 while (size >= N) {
-                    var bufferSize = (size / N) + 1;
+                    var bufferSize = GetBlockCount(size, N);
                     var minBlock = Allocate(bufferSize, stream, true);
                     var maxBlock = Allocate(bufferSize, stream, true);
 
@@ -638,7 +664,7 @@ namespace BrightData.Cuda
 		{
 			var ptr = a;
 			while (size >= N) {
-				var bufferSize = (size / N) + 1;
+				var bufferSize = GetBlockCount(size, N);
 				var sumBlock = Allocate(bufferSize, stream, true);
                 InvokeManual(_sumValues, stream, size, ptr.DevicePointer, size, sumBlock.DevicePointer, ai);
 				if (ptr != a)
@@ -657,26 +683,37 @@ namespace BrightData.Cuda
 		internal float FindStdDev(IDeviceMemoryPtr a, uint size, float mean, uint ai = 1, CuStream* stream = null)
 		{
 			var inputSize = size;
-			if (size > 0) {
-				var ptr = a;
-				while (size >= N) {
-					var bufferSize = (size / N) + 1;
-					var sumBlock = Allocate(bufferSize, stream, true);
-                    InvokeManual(_findStdDev, stream, size, ptr.DevicePointer, size, mean, sumBlock.DevicePointer, ai);
-					if (ptr != a)
-						ptr.Release();
-					size = bufferSize;
-					ptr = sumBlock;
-                    ai = 1;
-                }
-				var total = new float[size];
-				ptr.CopyToHost(total);
-				if (ptr != a)
-					ptr.Release();
+			if (size == 0)
+				return 0f;
 
-				return MathF.Sqrt(total.Sum() / inputSize);
+			// Accumulate (x - mean)^2 per block. The kernel must also run when the input is
+			// smaller than one block - the raw values cannot be substituted for the
+			// squared-deviation accumulation.
+			var blockCount = GetBlockCount(size, N);
+			var sumBlock = Allocate(blockCount, stream, true);
+			float deviationTotal;
+			try {
+				InvokeManual(_findStdDev, stream, size, a.DevicePointer, size, mean, sumBlock.DevicePointer, ai);
+				if (blockCount < N) {
+					var values = new float[blockCount];
+					sumBlock.CopyToHost(values);
+					// StreamDeviceMemoryBlock.CopyToHost is asynchronous; do not read
+					// (or release the block) until the copy has landed on the host.
+					if (stream is not null)
+						DriverApiNativeMethods.Streams.cuStreamSynchronize(*stream).CheckResult();
+					deviationTotal = values.Sum();
+				}
+				else {
+					// The partial sums only need to be added together - reduce them with the
+					// (transformation-free) SumValues reduction rather than subtracting the
+					// mean a second time from already accumulated values.
+					deviationTotal = SumValues(sumBlock, (uint)blockCount, 1, stream);
+				}
 			}
-			return 0f;
+			finally {
+				sumBlock.Release();
+			}
+			return MathF.Sqrt(deviationTotal / inputSize);
 		}
 
 		internal void Constrain(IDeviceMemoryPtr a, uint size, float min, float max, uint ai = 1, CuStream* stream = null)
@@ -725,7 +762,10 @@ namespace BrightData.Cuda
 
         internal float CosineDistance(IDeviceMemoryPtr a, IDeviceMemoryPtr b, uint size, uint ai = 1, uint bi = 1, CuStream* stream = null)
 		{
-			var buffer = Allocate(3, stream);
+            // The kernel accumulates into the aa/ab/bb slots with atomicAdd, so the buffer
+            // must start at zero - a recycled pool block would carry the previous call's
+            // accumulators and corrupt the result.
+            var buffer = Allocate(3, stream, true);
             var aaDevice = buffer.DevicePointer;
 			var abDevice = aaDevice + sizeof(float);
 			var bbDevice = abDevice + sizeof(float);
@@ -1050,10 +1090,13 @@ namespace BrightData.Cuda
             uint xStride, 
             uint yStride)
         {
+            // ConvolutionHelper interns its index lists, so reference equality is a valid cache key.
             var list = ConvolutionHelper.Default(outputColumns, outputRows, filterWidth, filterHeight, xStride, yStride);
-            if (!_convolutionDataCache.TryGetValue(list, out var ret))
-                _convolutionDataCache.Add(list, ret = new ConvolutionsData(this, list));
-            return ret;
+            lock (_convolutionCacheLock) {
+                if (!_convolutionDataCache.TryGetValue(list, out var ret))
+                    _convolutionDataCache.Add(list, ret = new ConvolutionsData(this, list));
+                return ret;
+            }
         }
 
         internal void MultiCosine(uint size, uint columns, uint rows, CuDevicePtr vectorPtr, CuDevicePtr compareToPtr, CuDevicePtr aa, CuDevicePtr ret, CuDevicePtr bb)

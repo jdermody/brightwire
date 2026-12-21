@@ -26,15 +26,25 @@ namespace BrightData.Cuda
         public override void Dispose()
         {
             GC.SuppressFinalize(this);
+#if DEBUG
+            // Collect the blocks still referenced by scoped tensors *before* base.Dispose()
+            // clears the scopes, so the leak check below can exclude them.
+            var trackedBlocks = new HashSet<IDeviceMemoryPtr>();
+            foreach (var block in Scope) {
+                foreach (var item in block.Keys) {
+                    // Scope holds arbitrary IDisposables (tensors, bare segments, …);
+                    // only CUDA-backed ones carry a DeviceMemory block to exclude.
+                    if (item is ITensor<float> { Segment: CudaTensorSegment cudaSegment })
+                        trackedBlocks.Add(cudaSegment.DeviceMemory);
+                    else if (item is CudaTensorSegment directSegment)
+                        trackedBlocks.Add(directSegment.DeviceMemory);
+                }
+            }
+#endif
             base.Dispose();
             Provider.Dispose();
 
 #if DEBUG
-            var trackedBlocks = new HashSet<IDeviceMemoryPtr>();
-            foreach (var block in Scope) {
-                foreach (var item in block.Keys)
-                    trackedBlocks.Add(((CudaTensorSegment)((ITensor<float>)item).Segment).DeviceMemory);
-            }
             DeviceMemoryBlockBase.FindLeakedBlocks(trackedBlocks);
 #endif
         }

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Threading;
 using BrightData.Cuda.CudaToolkit.Types;
 
 namespace BrightData.Cuda.Helper
@@ -9,19 +10,36 @@ namespace BrightData.Cuda.Helper
     internal class PtrToMemory(IDeviceMemoryPtr rootBlock, CuDevicePtr ptr, SizeT size) : IDeviceMemoryPtr
     {
         readonly CudaDeviceVariable<float> _ptr = new(ptr, false, size);
-        bool                               _addedReference = false;
+
+        // Number of references this view has acquired from the root block through AddRef
+        // that have not yet been released. Tracked so that Dispose can clean up the
+        // references the view itself acquired, without affecting references held by callers.
+        int _heldReferences;
 
         public void Dispose()
         {
-            if(_addedReference)
-                Release();
+            // Release only the references this view acquired through AddRef (callers that
+            // manually Release() every AddRef() leave the held count at zero, making this
+            // a no-op).
+            var held = Interlocked.Exchange(ref _heldReferences, 0);
+            for (var i = 0; i < held; i++)
+                rootBlock.Release();
         }
 
         public CudaDeviceVariable<float> DeviceVariable => _ptr;
         public CuDevicePtr DevicePointer => _ptr.DevicePointer;
         public uint Size => _ptr.Size;
 
-        public void CopyToHost(ArraySegment<float> target) => _ptr.CopyToHost(target.Array!, 0, target.Offset, target.Count * sizeof(float));
+        public void CopyToHost(ArraySegment<float> target)
+        {
+            if (target.Count <= 0 || target.Offset >= Size)
+                return;
+            var offsetInBytes = target.Offset * sizeof(float);
+            var countInBytes = Math.Min(Size, (uint)target.Count) * sizeof(float);
+            // Device source starts at this view's origin (0); only the host
+            // destination is shifted by the segment offset.
+            _ptr.CopyToHost(target.Array!, 0, offsetInBytes, countInBytes);
+        }
 
         public void Clear()
         {
@@ -43,11 +61,14 @@ namespace BrightData.Cuda.Helper
         {
 	        _ptr.CopyToDevice(source.DeviceVariable);
         }
-        public unsafe void CopyToDevice(ReadOnlySpan<float> span, uint offsetSource)
+        public unsafe void CopyToDevice(ReadOnlySpan<float> span, uint targetOffset)
         {
             fixed (float* p = span)                                                                             
             {
-                DeviceVariable.CopyToDevice((IntPtr)p, offsetSource, 0, (int)Size * sizeof(float));
+                if (targetOffset >= Size || span.IsEmpty)
+                    return;
+                var count = Math.Min(Size - targetOffset, (uint)span.Length);
+                DeviceVariable.CopyToDevice((IntPtr)p, 0, targetOffset * sizeof(float), count * sizeof(float));
             }
         }
 
@@ -63,12 +84,13 @@ namespace BrightData.Cuda.Helper
 
 	    public int AddRef()
         {
-            _addedReference = true;
+            Interlocked.Increment(ref _heldReferences);
 		    return rootBlock.AddRef();
 	    }
 
 	    public int Release()
         {
+            Interlocked.Decrement(ref _heldReferences);
 	        return rootBlock.Release();
         }
 

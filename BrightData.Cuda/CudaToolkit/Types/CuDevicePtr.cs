@@ -42,8 +42,8 @@ namespace BrightData.Cuda.CudaToolkit.Types
         }
 
         public readonly override bool Equals(object? obj) => obj is CuDevicePtr value && Pointer.Equals(value.Pointer);
-        // ReSharper disable once BaseObjectGetHashCodeCallInGetHashCode
-        public readonly override int GetHashCode() => base.GetHashCode();
+        // Value-based so the hash code agrees with Equals (keeps the struct safe as a dictionary key).
+        public readonly override int GetHashCode() => Pointer.GetHashCode();
         public readonly override string ToString() => Pointer.ToString();
     }
 #pragma warning restore CS1591 // Missing XML comment for publicly visible type or member

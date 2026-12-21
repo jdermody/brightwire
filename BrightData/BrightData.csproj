@@ -19,13 +19,13 @@
 
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DocumentationFile>C:\code\brightwire3\BrightData\BrightData.xml</DocumentationFile>
+    <DocumentationFile>$(MSBuildThisFileDirectory)BrightData.xml</DocumentationFile>
     <WarningLevel>4</WarningLevel>
   </PropertyGroup>
 
 	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-    <DocumentationFile>C:\code\brightwire\BrightData\BrightData.xml</DocumentationFile>
+    <DocumentationFile>$(MSBuildThisFileDirectory)BrightData.xml</DocumentationFile>
   </PropertyGroup>
 
 	<ItemGroup>

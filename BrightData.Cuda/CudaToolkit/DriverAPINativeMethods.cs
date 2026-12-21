@@ -14,9 +14,35 @@ namespace BrightData.Cuda.CudaToolkit
         internal const string CudaObsolet92 = "Don't use this CUDA API call with CUDA version >= 9.2.";
         internal const string CudaObsolet11 = "Don't use this CUDA API call with CUDA version >= 11";
         internal const string CudaObsolet12 = "Don't use this CUDA API call with CUDA version >= 12";
-        internal const string CudaDriverApiDllNameLinux = "libcuda";
-        internal const string CublasApiDllNameLinux = "cublas";
-        internal const string CusolveApiDllNameLinux = "cusolver";
+        // Candidate native library names for each logical CUDA library, in order of preference.
+        // The declared (Windows) name is always tried first so existing installations resolve
+        // exactly as before; the other CUDA major version is a fallback so a CUDA 12 or 13
+        // runtime satisfies either declaration. On Linux the driver and toolkit ship versioned
+        // SONAMEs (libcuda.so.1, libcublas.so.13, libcusolver.so.12), which bare names such as
+        // "libcuda" do not resolve to - hence the explicit .so candidates.
+        static readonly string[] DriverApiCandidates =
+        [
+            "nvcuda.dll",      // Windows
+            "libcuda.so.1",    // Linux - provided by the GPU driver
+            "libcuda.so",      // Linux - CUDA toolkit stub
+            "libcuda",         // Linux - last resort
+        ];
+        static readonly string[] CublasCandidates =
+        [
+            "cublas64_13.dll", // Windows - CUDA 13 (declared)
+            "cublas64_12.dll", // Windows - CUDA 12 fallback
+            "libcublas.so.13", // Linux - CUDA 13
+            "libcublas.so.12", // Linux - CUDA 12 fallback
+            "libcublas",       // Linux - last resort
+        ];
+        static readonly string[] CusolverCandidates =
+        [
+            "cusolver64_12.dll", // Windows - CUDA 12 (declared)
+            "cusolver64_13.dll", // Windows - CUDA 13 fallback
+            "libcusolver.so.12", // Linux - CUDA 12 (declared major)
+            "libcusolver.so.13", // Linux - CUDA 13 fallback
+            "libcusolver",       // Linux - last resort
+        ];
 
         static DriverApiNativeMethods()
         {
@@ -25,47 +51,31 @@ namespace BrightData.Cuda.CudaToolkit
 
         static IntPtr ImportResolver(string libraryName, System.Reflection.Assembly assembly, DllImportSearchPath? searchPath)
         {
-            var libHandle = IntPtr.Zero;
+            string[]? candidates = libraryName switch {
+                CudaDriverApiDllName => DriverApiCandidates,
+                CublasApiDllName => CublasCandidates,
+                CusolveApiDllName => CusolverCandidates,
+                _ => null,
+            };
+            if (candidates is null)
+                return IntPtr.Zero; // not a library this resolver manages: use the runtime default
 
-            if (libraryName == CudaDriverApiDllName) {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) {
-                    var res = NativeLibrary.TryLoad(CudaDriverApiDllNameLinux, assembly, DllImportSearchPath.SafeDirectories, out libHandle);
-                    if (!res) {
-                        Debug.WriteLine("Failed to load '" + CudaDriverApiDllNameLinux + "' shared library. Falling back to (Windows-) default library name '"
-                                        + CudaDriverApiDllName + "'. Check LD_LIBRARY_PATH environment variable for correct paths.");
-                    }
-                }
+            var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+            foreach (var candidate in candidates) {
+                // Only probe names belonging to the current platform family (.dll on Windows, shared objects elsewhere)
+                if (candidate.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) != isWindows)
+                    continue;
+                if (NativeLibrary.TryLoad(candidate, assembly, searchPath, out var libHandle))
+                    return libHandle;
             }
-
-            if (libraryName == CublasApiDllName) {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) {
-                    var res = NativeLibrary.TryLoad(CublasApiDllNameLinux, assembly, DllImportSearchPath.SafeDirectories, out libHandle);
-                    if (!res) {
-                        Debug.WriteLine("Failed to load '" + CublasApiDllNameLinux + "' shared library. Falling back to (Windows-) default library name '"
-                                        + CublasApiDllName + "'. Check LD_LIBRARY_PATH environment variable for correct paths.");
-                    }
-                }
-            }
-
-            if (libraryName == CusolveApiDllName)
-            {
-                if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
-                {
-                    var res = NativeLibrary.TryLoad(CusolveApiDllNameLinux, assembly, DllImportSearchPath.SafeDirectories, out libHandle);
-                    if (!res)
-                    {
-                        Debug.WriteLine("Failed to load '" + CusolveApiDllNameLinux + "' shared library. Falling back to (Windows-) default library name '"
-                                        + CusolveApiDllName + "'. Check LD_LIBRARY_PATH environment variable for correct paths.");
-                    }
-                }
-            }
-            return libHandle;
+            Debug.WriteLine($"Failed to resolve a CUDA native library for '{libraryName}'. Check the CUDA toolkit installation and, on Linux, the LD_LIBRARY_PATH environment variable for correct paths.");
+            return IntPtr.Zero; // let the runtime's default resolution surface the standard DllNotFoundException
         }
         [MethodImpl(MethodImplOptions.NoOptimization)]
         internal static void Init()
         {
         }
-        public static Version Version => new(12, 0);
+        public static Version Version => new(13, 0);
 
         [LibraryImport(CudaDriverApiDllName)]
         public static partial CuResult cuInit(CuInitializationFlags flags);

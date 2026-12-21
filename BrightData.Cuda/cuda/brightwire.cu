@@ -219,9 +219,12 @@ extern "C"
         }
 	}
 
+	// CONTRACT: must be launched with blockDim.x == N (1024). The shared-memory buffer
+// and the tid-0 reduction loop assume exactly N threads per block. Do NOT launch
+// via Invoke() (occupancy-derived block size) — use InvokeManual() only.
 	__global__ void FindMinAndMax(const float* __restrict a, uint count, float* __restrict minBlock, float* __restrict maxBlock, uint ai)
-	{
-		uint tidX = threadIdx.x;
+{
+uint tidX = threadIdx.x;
 		uint blockX = blockIdx.x;
 		uint index = blockDim.x * blockX + tidX;
 
@@ -248,6 +251,7 @@ extern "C"
 		}
 	}
 
+	// CONTRACT: must be launched with blockDim.x == N (1024). See FindMinAndMax.
 	__global__ void FindStdDev(const float* __restrict a, uint count, float mean, float* __restrict stdDev, uint ai)
 	{
 		uint tidX = threadIdx.x;
@@ -714,7 +718,7 @@ extern "C"
             for (uint j = blockDim.y * blockIdx.y + threadIdx.y; j < size; j += blockDim.y * gridDim.y) {
                 uint index = j * size + i;
 			    if(i == j)
-				    b[index] = a[i * ai] * (1 - a[i * ai]);
+				    b[index] = a[i * ai] * (1.0f - a[i * ai]);
 			    else
 				    b[index] = -a[i * ai] * a[j * ai];
             }
@@ -722,17 +726,21 @@ extern "C"
 	}
 
 	__global__ void RotateInPlace(float* __restrict a, uint size, uint blockCount, uint blockSize)
-	{
-        for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
-            uint blockIndex = index / blockSize;
-			uint blockOffset = index % blockSize;
-            uint index1 = blockIndex * blockSize + blockSize - blockOffset - 1;
-			uint index2 = blockIndex * blockSize + blockOffset; 
-			float temp = a[index1];
-			a[index1] = a[index2];
-			a[index2] = temp;
-        }
-	}
+{
+	    for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
+	        uint blockIndex = index / blockSize;
+uint blockOffset = index % blockSize;
+	        uint index1 = blockIndex * blockSize + blockSize - blockOffset - 1;
+	        // Only the lower-indexed thread of each mirror pair performs the swap - both
+	        // mirror threads would otherwise race on the same pair (index2 == index). The
+	        // centre element (index == index1) is a no-op self-swap and is skipped.
+if (index < index1) {
+	   float temp = a[index1];
+	   a[index1] = a[index];
+	   a[index] = temp;
+}
+	    }
+}
 
 	__global__ void TensorMaxPool(
         uint size, 
@@ -777,8 +785,11 @@ extern "C"
             const float* source = a + (z * rows * columns * depth) + (k * rows * columns);
             float* target = b + targetOffset;
 
+            // maxVal is a placeholder; the first iteration always wins because
+            // bestOffset starts at -1, so the initial value is never actually
+            // compared against a real element.
             float maxVal = 0;
-	        int bestOffset = -1;
+         int bestOffset = -1;
 	        uint offset = 0;
 	                
 	        for (uint x = 0; x < filterWidth; x++) {
@@ -877,8 +888,10 @@ extern "C"
                         float diff = aVal - bVal;
                         output = diff * diff;
                     }else if(distanceMetric == 2) { // manhattan
-                        output = abs(aVal - bVal);
+                        output = fabsf(aVal - bVal);
                     }
+                    // Metrics 1 (Cosine) and 3+ are handled by dedicated kernels; falling
+                    // through here would silently accumulate zeros.
                     float* outputPtr = c + (j * rows + k);
                     atomicAdd(outputPtr, output);
                 }
@@ -904,8 +917,10 @@ extern "C"
                     float diff = aVal - bVal;
                     output = diff * diff;
                 }else if(distanceMetric == 2) { // manhattan
-                    output = abs(aVal - bVal);
+                    output = fabsf(aVal - bVal);
                 }
+                // Metrics 1 (Cosine) and 3+ are handled by dedicated kernels; falling
+                // through here would silently accumulate zeros.
                 atomicAdd(c + j, output);
             }
         }
@@ -955,9 +970,10 @@ extern "C"
         }
 	}
 
+    // CONTRACT: must be launched with blockDim.x == N (1024). See FindMinAndMax.
     __global__ void SumValues(const float* __restrict a, uint count, float* __restrict sum, uint ai)
-	{
-		uint tidX = threadIdx.x;
+ {
+  uint tidX = threadIdx.x;
 		uint blockX = blockIdx.x;
 		uint index = blockDim.x * blockX + tidX;
 
