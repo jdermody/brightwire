@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>4.0.0</Version>
+    <Version>4.1.0</Version>
     <Authors>Jack Dermody</Authors>
     <Company />
     <Product />
@@ -13,7 +13,35 @@
     <Copyright>Copyright © Jack Dermody 2016-2026</Copyright>
     <PackageTags>cuda gpu</PackageTags>
     <PackageIcon>bw_favicon.png</PackageIcon>
-    <PackageReleaseNotes>performance refactor</PackageReleaseNotes>
+    <PackageReleaseNotes>Breaking change: updated to .NET 10 - all packages now target net10.0
+Breaking change: updated to CUDA toolkit 13 (compiled with 13.5) - removed PTX builds for Kepler/Maxwell/Pascal/Volta (sm_52-sm_72); requires Turing (sm_75) or better
+Breaking change: removed experimental BrightData.Table project (never published to nuget)
+Breaking change: data table string columns now use a 4-byte length prefix instead of 2 by default
+Breaking change: refactored buffer layer - removed async call from synchronous buffer writes, composite buffer and string table internals reworked
+Breaking change: parquet buffer adaptors consolidated and old adaptor APIs removed
+
+Added: vector indexing - HNSW, KD-tree, ball tree, random projection and KNN search indexes with in-memory and disk-based vector storage
+Added: self-attention layers (self-attention, simple attention, attention score, tensor feed forward)
+Added: native SVD implementation for matrices and improved float matrix multiplication
+Added: BrightData.DataFrame project - converts data tables to Microsoft.Data.Analysis DataFrames
+Added: directed and weighted graph support
+Added: indexed and fixed size sorted arrays with multibinary search
+Added: hinge loss, Huber loss and mean absolute error cost functions
+Added: exponential distribution
+Added: readonly BitVector with bit vector index, OffsetAndSize, span tuples and static empty types
+Added: CUDA support for sm_88 and Blackwell GPUs (sm_100, sm_103, sm_110, sm_120, sm_121)
+Added: linux and osx support in test and example projects
+Added: regression test suites for graphs, clustering, converters, string tables, vector indexes and CUDA; benchmarks for matrix multiply, data tables and sorted arrays
+
+Fixed: attention batch/sequence indexing, gradient descent math, XML flush and KNN/bayes/decision tree bugs
+Fixed: OffsetAndSize intersection bug, bit vector bugs, data store bugs and various distribution fixes
+Fixed: MKL provider issues and scope leaks found during hardening
+
+Updated: extensive hardening of BrightData (linear algebra, types, helpers, extension methods, data tables, converters, buffers, analysis) and BrightWire.Cuda
+Updated: L1 regularisation, hierarchical clustering refactor, graph refactor
+Updated: thread safe random number generation
+Updated: switched unit tests to AwesomeAssertions and stabilised existing tests
+Updated: nuget dependency upgrades including MKL.NET 1.7.0 and Parquet.Net 6.1.0</PackageReleaseNotes>
     <Nullable>enable</Nullable>
     <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
     <TrimmerSingleWarn>false</TrimmerSingleWarn>
