@@ -512,6 +512,19 @@ namespace BrightWire.ExecutionGraph
         }
 
         /// <summary>
+        /// Adds a multi-head self-attention layer (GPT/Transformer-style). The model dimension is preserved,
+        /// so this can be chained directly into further layers without a size change.
+        /// </summary>
+        /// <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
+        /// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddMultiHeadSelfAttention(uint numHeads, bool causal = true, string? name = null)
+        {
+            SetNode(_factory.CreateMultiHeadSelfAttention(CurrentSize, numHeads, causal, name));
+            return this;
+        }
+
+        /// <summary>
         /// Concatenates the named memory slot with the input signal
         /// </summary>
         /// <param name="slotName">Memory slot name</param>

@@ -11,6 +11,13 @@ using BrightWire.ExecutionGraph.Node.Input;
 
 namespace BrightWire.ExecutionGraph.Node.Attention
 {
+    /// <summary>
+    /// Gathers encoder hidden states, decoder hidden state and sequence inputs into a single
+    /// input tensor for attention layers.
+    /// </summary>
+    [Obsolete("Deprecated - orphaned node (its only consumer, SelfAttention2, has been removed). " +
+        "Use SimpleAttention or SelfAttention instead. Consider extracting the encoder/decoder " +
+        "state-gathering logic into a shared helper if a tensor-based attention input is needed.")]
     internal class GetAttentionInput(
         LinearAlgebraProvider<float> lap,
         uint inputSize,

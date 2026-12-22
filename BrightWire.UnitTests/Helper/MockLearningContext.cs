@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using BrightData;
 using BrightWire.ExecutionGraph;
 using BrightWire.ExecutionGraph.Node;
@@ -14,8 +15,16 @@ namespace BrightWire.UnitTests.Helper
         public float BatchLearningRate { get; set; }
         public uint BatchSize { get; set; }
         public uint RowCount { get; set; }
+        /// <summary>
+        /// Errors passed to AddError, recorded for numeric-gradient style assertions (e.g. comparing
+        /// analytic weight gradients against central differences). The recorded tensors are the clones
+        /// handed over by nodes - callers should dispose them when done.
+        /// </summary>
+        public List<(NodeErrorType ErrorType, ITensor<float> Error)> Errors { get; } = [];
+
         public void AddError(NodeErrorType errorType, NodeBase fromNode, ITensor<float> error)
         {
+            Errors.Add((errorType, error));
         }
 
         public void ApplyUpdates()

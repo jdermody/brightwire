@@ -294,6 +294,20 @@ namespace BrightWire.ExecutionGraph
 		}
 
 		/// <summary>
+		/// Creates a multi-head self-attention layer (GPT/Transformer-style) with optional causal masking
+		/// </summary>
+		/// <param name="dModel">Model dimension; must be divisible by numHeads</param>
+		/// <param name="numHeads">Number of attention heads</param>
+		/// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreateMultiHeadSelfAttention(uint dModel, uint numHeads, bool causal = true, string? name = null)
+		{
+			var weightInit = GetWeightInitialisation();
+			return new Node.Attention.MultiHeadSelfAttention(LinearAlgebraProvider, dModel, numHeads, weightInit, CreateWeightUpdater, causal, name);
+		}
+
+		/// <summary>
 		/// Creates a new drop connect layer (a feed forward layer with drop out applied to the weights)
 		/// </summary>
 		/// <param name="dropoutPercentage">Percentage of connections to drop (0..1)</param>
@@ -699,6 +713,12 @@ namespace BrightWire.ExecutionGraph
 		/// </summary>
 		/// <param name="name">Optional name to give the node</param>
 		public NodeBase ReluActivation(string? name = null) => new Relu(name);
+
+		/// <summary>
+		/// Creates a new gelu activation layer
+		/// </summary>
+		/// <param name="name">Optional name to give the node</param>
+		public NodeBase GeluActivation(string? name = null) => new Gelu(name);
 
 		/// <summary>
 		/// Creates a new sigmoid activation layer

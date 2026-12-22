@@ -73,5 +73,14 @@ namespace BrightWire.UnitTests
             grad[1, 0].Should().BeApproximately(0.5f / (float)Math.Sqrt(2f), 1e-4f);
             grad[1, 1].Should().BeApproximately(0.5f / (float)Math.Sqrt(4f), 1e-4f);
         }
+
+        [Fact]
+        public void GeluGradientMatchesNumerical()
+        {
+            // GELU is smooth, so its closed-form derivative is checked end-to-end through the node:
+            // the forward pass uses Gelu() and the node's backprop uses GeluDerivative()
+            var input = _cpu.CreateMatrix(3, 3, (i, j) => 0.25f * (i + 1) * (j + 1));
+            GradientCheck.AssertMatchesNumerical(_cpu, () => _factory.GeluActivation(), input);
+        }
     }
 }

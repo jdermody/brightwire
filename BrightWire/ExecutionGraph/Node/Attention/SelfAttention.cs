@@ -16,6 +16,10 @@ namespace BrightWire.ExecutionGraph.Node.Attention
     ///   attention = weights * V
     ///   output = attention * Wo
     /// </summary>
+    /// <remarks>
+    /// Projection matrices follow the FeedForward convention: Wq/Wk/Wv are (inputSize x attentionSize)
+    /// and Wo is (attentionSize x outputSize), applied as input.Multiply(weight).
+    /// </remarks>
     internal class SelfAttention : NodeBase
     {
         LinearAlgebraProvider<float> _lap;
@@ -28,6 +32,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         /// </summary>
         class Backpropagation : SingleBackpropagationBase<SelfAttention>
         {
+            readonly IMatrix<float> _input;
             readonly IMatrix<float> _Q;
             readonly IMatrix<float> _K;
             readonly IMatrix<float> _V;
@@ -37,6 +42,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
 
             public Backpropagation(
                 SelfAttention source,
+                IMatrix<float> input,
                 IMatrix<float> Q,
                 IMatrix<float> K,
                 IMatrix<float> V,
@@ -45,6 +51,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 float scale)
                 : base(source)
             {
+                _input = input;
                 _Q = Q;
                 _K = K;
                 _V = V;
@@ -66,66 +73,42 @@ namespace BrightWire.ExecutionGraph.Node.Attention
 
             protected override IGraphData Backpropagate(IGraphData errorSignal, IGraphContext context)
             {
-                var lap = context.GetLinearAlgebraProvider();
                 var learningContext = context.LearningContext!;
 
                 // Do not wrap d_output in 'using' as it may be owned by the errorSignal graph data
                 var d_output = errorSignal.GetMatrix();
 
-                // d_attention = d_output * Wo^T
-                using var wOT = _source._Wo.Transpose();
-                using var d_attention = d_output.Multiply(wOT);
-
-                // d_Wo = attention^T * d_output
-                using var attentionT = _attention.Transpose();
-                using var d_Wo = attentionT.Multiply(d_output);
+                // d_attention = d_output * Wo^T ; d_Wo = attention^T * d_output
+                using var d_attention = d_output.TransposeAndMultiply(_source._Wo);
+                using var d_Wo = _attention.TransposeThisAndMultiply(d_output);
                 learningContext.AddError(NodeErrorType.SelfAttentionO, _source, d_Wo.Clone());
 
-                // d_weights = d_attention * V^T
-                using var vT = _V.Transpose();
-                using var d_weights = d_attention.Multiply(vT);
+                // Per-head softmax/score gradients via the shared attention mathematics. Masked positions
+                // (if the node is ever made causal) carry zero weight and therefore zero gradient.
+                var (d_Q, d_K, d_V) = AttentionMath.BackwardHead(d_attention, _attentionWeights, _Q, _K, _V, _scale);
 
-                // d_V = weights^T * d_attention
-                using var attentionWeightsT = _attentionWeights.Transpose();
-                using var d_V = attentionWeightsT.Multiply(d_attention);
-                learningContext.AddError(NodeErrorType.SelfAttentionV, _source, d_V.Clone());
-
-                // Correct Softmax Derivative:
-                // d_scores = weights * (d_weights - sum(weights * d_weights, axis=row))
-                using var weightsDotD = _attentionWeights.PointwiseMultiply(d_weights);
-                using var rowSums = weightsDotD.RowSums();
-
-                // d_weights -= rowSums (broadcast row sums using vectorized SubtractRowVector)
-                d_weights.SubtractRowVector(rowSums.Segment);
-
-                // d_scores = attentionWeights * d_weights (element-wise), then scale
-                var d_scores = _attentionWeights.PointwiseMultiply(d_weights);
-                d_scores.MultiplyInPlace(_scale);
-
-                // d_Q = d_scores * K
-                using var d_Q = d_scores.Multiply(_K);
-                learningContext.AddError(NodeErrorType.SelfAttentionQ, _source, d_Q.Clone());
-
-                // d_K = d_scores^T * Q
-                using var d_scoresT = d_scores.Transpose();
-                using var d_K = d_scoresT.Multiply(_Q);
-                learningContext.AddError(NodeErrorType.SelfAttentionK, _source, d_K.Clone());
+                // Weight gradients are w.r.t. the projection matrices, so the input must be folded in:
+                // d_Wq = input^T * d_Q (and likewise for K and V). The activation gradients d_Q/d_K/d_V
+                // alone are NOT weight gradients - passing them to the updaters corrupts training.
+                using var d_Wq = _input.TransposeThisAndMultiply(d_Q);
+                using var d_Wk = _input.TransposeThisAndMultiply(d_K);
+                using var d_Wv = _input.TransposeThisAndMultiply(d_V);
+                learningContext.AddError(NodeErrorType.SelfAttentionQ, _source, d_Wq.Clone());
+                learningContext.AddError(NodeErrorType.SelfAttentionK, _source, d_Wk.Clone());
+                learningContext.AddError(NodeErrorType.SelfAttentionV, _source, d_Wv.Clone());
 
                 // Upstream error: d_input = d_Q * Wq^T + d_K * Wk^T + d_V * Wv^T
-                using var wqT = _source._Wq.Transpose();
-                using var wkT = _source._Wk.Transpose();
-                using var wvT = _source._Wv.Transpose();
-
-                using var d_input_Q = d_Q.Multiply(wqT);
-                using var d_input_K = d_K.Multiply(wkT);
-                using var d_input_V = d_V.Multiply(wvT);
+                using var d_input_Q = d_Q.TransposeAndMultiply(_source._Wq);
+                using var d_input_K = d_K.TransposeAndMultiply(_source._Wk);
+                using var d_input_V = d_V.TransposeAndMultiply(_source._Wv);
 
                 var d_input = d_input_Q.Clone();
                 d_input.AddInPlace(d_input_K);
                 d_input.AddInPlace(d_input_V);
 
-                // Manually clean up d_scores as it was not in a using block
-                d_scores.Dispose();
+                d_Q.Dispose();
+                d_K.Dispose();
+                d_V.Dispose();
 
                 return errorSignal.ReplaceWith(d_input);
             }
@@ -146,11 +129,12 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             _attentionSize = attentionSize;
             _outputSize = attentionSize; // output same as attention size
 
-            // Initialize weight matrices
-            _Wq = weightInit.CreateWeight(attentionSize, inputSize);
-            _Wk = weightInit.CreateWeight(attentionSize, inputSize);
-            _Wv = weightInit.CreateWeight(attentionSize, inputSize);
-            _Wo = weightInit.CreateWeight(_outputSize, attentionSize);
+            // Initialize weight matrices using the FeedForward convention: a projection applied as
+            // input.Multiply(weight) is stored as (inputSize x outputSize).
+            _Wq = weightInit.CreateWeight(inputSize, attentionSize);
+            _Wk = weightInit.CreateWeight(inputSize, attentionSize);
+            _Wv = weightInit.CreateWeight(inputSize, attentionSize);
+            _Wo = weightInit.CreateWeight(attentionSize, _outputSize);
 
             _updaterQ = updater(_Wq);
             _updaterK = updater(_Wk);
@@ -174,25 +158,9 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             var K = input.Multiply(_Wk);
             var V = input.Multiply(_Wv);
 
-            // scores = Q * K^T / sqrt(d_k)
-            // (Uses multiply with transpose to properly map Seq x Dim * Dim x Seq => Seq x Seq)
-            using var kT = K.Transpose();
-            using var scores = Q.Multiply(kT);
-            scores.MultiplyInPlace(scale);
-
-            // Softmax per row
-            var softmaxSegments = scores.SoftmaxPerRow();
-
-            // Convert softmax segments back to matrix
-            var attentionWeights = _lap.CreateMatrix((uint)softmaxSegments.Length, softmaxSegments[0].Size, (i, j) => softmaxSegments[i][j]);
-
-            // Clean up the intermediate softmax vectors
-            foreach (var segment in softmaxSegments) {
-                segment.Dispose();
-            }
-
-            // attention = weights * V
-            var attention = attentionWeights.Multiply(V);
+            // Single-head scaled dot-product attention via the shared mathematics (non-causal: this node
+            // attends over the whole sequence; use MultiHeadSelfAttention for causal decoding)
+            var (attentionWeights, attention) = AttentionMath.ForwardHead(_lap, Q, K, V, scale, causal: false);
 
             // output = attention * Wo
             var output = attention.Multiply(_Wo);
@@ -200,6 +168,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             // Backprop object now assumes ownership of Q, K, V, attentionWeights, and attention
             return (this, signal.ReplaceWith(output), () => new Backpropagation(
                 this,
+                input,
                 Q,
                 K,
                 V,
