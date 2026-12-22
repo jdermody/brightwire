@@ -340,8 +340,12 @@ namespace BrightData.Types
                 OmitXmlDeclaration = true,
                 Encoding = Encoding.UTF8
             };
-            using var writer = XmlWriter.Create(sb, settings);
-            WriteTo(null, writer);
+            // the writer must be disposed so that buffered xml is flushed to the string builder.
+            // the scope is explicit because a `using var` would only dispose (and flush) after
+            // the return value was read, producing an empty string
+            using (var writer = XmlWriter.Create(sb, settings)) {
+                WriteTo(null, writer);
+            }
             return sb.ToString();
         }
 

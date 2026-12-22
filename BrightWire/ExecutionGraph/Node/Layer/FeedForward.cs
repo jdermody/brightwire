@@ -48,6 +48,8 @@ namespace BrightWire.ExecutionGraph.Node.Layer
         {
             Bias.Dispose();
             Weight.Dispose();
+            if (isDisposing)
+                _updater?.Dispose();
         }
 
         public override void ApplyError(NodeErrorType type, ITensor<float> delta, ILearningContext context)
@@ -107,16 +109,25 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             // ReSharper disable once ConditionIsAlwaysTrueOrFalse
             if (Bias == null)
                 Bias = bias.Create(lap);
-            else
+            else {
+                // validate the loaded shape against the existing tensor before copying so a
+                // mismatched model fails loudly instead of silently corrupting the weights.
+                if (bias.Size != Bias.Size)
+                    throw new ArgumentException($"Loaded bias size {bias.Size} does not match the existing bias size {Bias.Size}");
                 bias.CopyTo(Bias);
+            }
 
             // read the weight parameters
             var weight = factory.Context.ReadMatrixFrom(reader);
             // ReSharper disable once ConditionIsAlwaysTrueOrFalse
             if (Weight == null)
                 Weight = weight.Create(lap);
-            else
+            else {
+                // validate the loaded shape against the existing tensor before copying.
+                if (weight.RowCount != Weight.RowCount || weight.ColumnCount != Weight.ColumnCount)
+                    throw new ArgumentException($"Loaded weight shape {weight.RowCount}x{weight.ColumnCount} does not match the existing weight shape {Weight.RowCount}x{Weight.ColumnCount}");
                 weight.CopyTo(Weight);
+            }
 
             // ReSharper disable once ConstantNullCoalescingCondition
             _updater ??= factory.CreateWeightUpdater(Weight);

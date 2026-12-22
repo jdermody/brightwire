@@ -40,7 +40,7 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             if (_error.Count == _input.Count)
                 IsComplete = _input.All(n => _error.ContainsKey(n));
             else if (_error.Count > _input.Count)
-                throw new Exception("Errors do not match input");
+                throw new InvalidOperationException("Errors do not match input");
         }
 
         public bool IsComplete { get; private set; } = false;

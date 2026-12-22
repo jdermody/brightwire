@@ -63,27 +63,26 @@
             Simple naive bayes trainer
             </summary>
         </member>
+        <member name="M:BrightWire.Bayesian.Training.NaiveBayesTrainer.FrequencyAnalysis.GetColumnVariance(System.UInt32)">
+            <summary>
+            Gets the variance of a numeric column, falling back to the population variance when there are not enough samples
+            </summary>
+        </member>
         <member name="T:BrightWire.Descriptor.AdaGradDescriptor">
             <summary>
             Creates an AdaGrad gradient descent optimisation
             </summary>
         </member>
-        <member name="T:BrightWire.Descriptor.AdamDescriptor">
+        <member name="M:BrightWire.Descriptor.AdamDescriptor.#ctor(System.Single,System.Single,System.Boolean)">
             <summary>
             Creates an adam gradient descent optimisation
             </summary>
-        </member>
-        <member name="M:BrightWire.Descriptor.AdamDescriptor.#ctor(System.Single,System.Single)">
-            <summary>
-            Creates an adam gradient descent optimisation
-            </summary>
+            <param name="decay">First decay parameter (beta1)</param>
+            <param name="decay2">Second decay parameter (beta2)</param>
+            <param name="useStepCount">If true (default), Adam's bias correction uses the per-optimiser update step count; if false, it uses the epoch count (legacy behaviour)</param>
+            <exception cref="T:System.ArgumentOutOfRangeException"></exception>
         </member>
         <member name="T:BrightWire.Descriptor.L1RegularisationDescriptor">
-            <summary>
-            Creates L1 regularisation
-            </summary>
-        </member>
-        <member name="M:BrightWire.Descriptor.L1RegularisationDescriptor.#ctor(System.Single)">
             <summary>
             Creates L1 regularisation
             </summary>
@@ -93,17 +92,7 @@
             Creates L2 regularisation
             </summary>
         </member>
-        <member name="M:BrightWire.Descriptor.L2RegularisationDescriptor.#ctor(System.Single)">
-            <summary>
-            Creates L2 regularisation
-            </summary>
-        </member>
         <member name="T:BrightWire.Descriptor.MomentumDescriptor">
-            <summary>
-            Creates a momentum gradient descent optimiser
-            </summary>
-        </member>
-        <member name="M:BrightWire.Descriptor.MomentumDescriptor.#ctor(System.Single)">
             <summary>
             Creates a momentum gradient descent optimiser
             </summary>
@@ -113,19 +102,14 @@
             Creates a nesterov momentum gradient descent optimiser
             </summary>
         </member>
-        <member name="M:BrightWire.Descriptor.NesterovMomentumDescriptor.#ctor(System.Single)">
-            <summary>
-            Creates a nesterov momentum gradient descent optimiser
-            </summary>
-        </member>
         <member name="T:BrightWire.Descriptor.RmsPropDescriptor">
             <summary>
             Creates a rms prop gradient descent optimiser
             </summary>
         </member>
-        <member name="M:BrightWire.Descriptor.RmsPropDescriptor.#ctor(System.Single)">
+        <member name="T:BrightWire.Descriptor.StochasticGradientDescentDescriptor">
             <summary>
-            Creates a rms prop gradient descent optimiser
+            Creates a vanilla stochastic gradient descent optimisation
             </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Action.Backpropagate">
@@ -525,6 +509,12 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.Engine.Helper.GraphExecutionContext.ClearPendingOperations">
+            <summary>
+            Removes any operations that are still queued (e.g. after a cancelled epoch) so they are not
+            reprocessed by a later run (D6).
+            </summary>
+        </member>
         <member name="M:BrightWire.ExecutionGraph.Engine.Helper.GraphExecutionContext.SetMemory(System.String,BrightData.IMatrix{System.Single})">
             <summary>
             Sets a named memory slot
@@ -662,17 +652,31 @@
             https://en.wikipedia.org/wiki/Stochastic_gradient_descent#AdaGrad
             </summary>
         </member>
+        <member name="F:BrightWire.ExecutionGraph.GradientDescent.AdaGrad.Epsilon">
+            <summary>
+            Small value added to the denominator of the update to avoid division by zero
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.GradientDescent.Adam">
             <summary>
             Adam gradient descent
             https://en.wikipedia.org/wiki/Stochastic_gradient_descent#Adam
             </summary>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.GradientDescent.Adam.#ctor(System.Single,System.Single,BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightWire.IGradientDescentOptimisation)">
+        <member name="M:BrightWire.ExecutionGraph.GradientDescent.Adam.#ctor(System.Single,System.Single,System.Boolean,BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightWire.IGradientDescentOptimisation)">
             <summary>
             Adam gradient descent
             https://en.wikipedia.org/wiki/Stochastic_gradient_descent#Adam
             </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GradientDescent.Adam.ReadFrom(BrightWire.ExecutionGraph.GraphFactory,System.IO.BinaryReader)">
+            <inheritdoc />
+            <remarks>
+            The wire format is unchanged from before the bias correction counter was introduced:
+            <c>useStepCount</c> is configuration supplied by the descriptor (not trained state) so it is
+            deliberately not serialised. A deserialised optimiser therefore uses the current default
+            (per-step bias correction); <see cref="F:BrightWire.ExecutionGraph.GradientDescent.Adam._stepCount"/> restarts at zero, as do the caches.
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.GradientDescent.L1Regularisation">
             <summary>
@@ -1187,12 +1191,13 @@
             Creates an AdaGrad gradient descent optimiser
             </summary>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.GraphFactory.Adam(System.Single,System.Single)">
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.Adam(System.Single,System.Single,System.Boolean)">
             <summary>
             Creates an Adam gradient descent optimiser
             </summary>
             <param name="decay">Decay parameter</param>
             <param name="decay2">Second decay parameter</param>
+            <param name="useStepCount">If true (default), bias correction uses the per-optimiser update step count; if false, it uses the epoch count (legacy behaviour)</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.GraphFactory.L1(System.Single)">
             <summary>
@@ -1279,6 +1284,11 @@
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.GradientDescentProvider.RmsProp">
             <summary>
             Rms prop gradient descent
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.GradientDescentProvider.SimpleGradientDescent">
+            <summary>
+            Vanilla stochastic gradient descent
             </summary>
         </member>
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.GradientDescent">
@@ -2145,6 +2155,11 @@
             A feed forward layer with tied weights (from a previous feed forward layer)
             </summary>
         </member>
+        <member name="P:BrightWire.ExecutionGraph.Node.Layer.TiedFeedForward.BiasForTesting">
+            <summary>
+            Test-only accessor for the tied bias so unit tests can observe its value before/after an update.
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.NodeBase">
             <summary>
             Base class for graph nodes
@@ -2409,6 +2424,16 @@
         <member name="M:BrightWire.ExecutionGraph.Node.Operation.SquareRootOfInput.Backpropagation.#ctor(BrightWire.ExecutionGraph.Node.Operation.SquareRootOfInput,BrightData.IMatrix{System.Single})">
             <summary>
             Derivative of sqrt(x) is 0.5/sqrt(x)
+            </summary>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Output.StoreOutput">
+            <summary>
+            Stores the execution result for a channel.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Output.StoreOutput.#ctor(System.Int32,System.String)">
+            <summary>
+            Stores the execution result for a channel.
             </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.SingleBackpropagationBase`1">
@@ -2830,6 +2855,13 @@
             <param name="oneHotEncode"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExtensionMethods.GetVectorisedRows(BrightData.IDataTable)">
+            <summary>
+            Vectorises the rows in the data table, collecting the feature vectors and their labels into parallel arrays
+            </summary>
+            <param name="dataTable"></param>
+            <returns></returns>
+        </member>
         <member name="M:BrightWire.ExtensionMethods.HierarchicalCluster(BrightData.IDataTable,System.UInt32)">
             <summary>
             Clusters the rows in the data table using hierarchical clustering
@@ -2859,10 +2891,11 @@
         </member>
         <member name="M:BrightWire.ExtensionMethods.GetOutputSizeOrThrow(BrightWire.IDataSource)">
             <summary>
-            Returns the output size (throw exception if not set)
+            Returns the output size (throws if not set)
             </summary>
             <param name="dataSource"></param>
             <returns></returns>
+            <exception cref="T:System.InvalidOperationException">Thrown if the data source is null or does not define an output size</exception>
         </member>
         <member name="M:BrightWire.ExtensionMethods.CreateGraphFactory(BrightData.BrightDataContext,BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single})">
             <summary>
@@ -2887,6 +2920,7 @@
             <param name="windowSize">The number of rows in each matrix</param>
             <param name="columnIndices">Column indices to select</param>
             <returns></returns>
+            <exception cref="T:System.ArgumentException">Thrown if the window size is zero or is not less than the number of rows in the table</exception>
         </member>
         <member name="M:BrightWire.ExtensionMethods.CreateConfusionMatrix(BrightData.IDataTable,System.UInt32,System.UInt32)">
             <summary>
@@ -2951,12 +2985,24 @@
             Aligns the output of sequential graph execution into an ordered list of results
             </summary>
             <param name="results">Output from sequential graph execution</param>
+            <returns>The outputs, grouped by row index with the sequences within each row ordered by sequence index</returns>
         </member>
         <member name="M:BrightWire.ExtensionMethods.OrderSequentialOutput(System.Collections.Generic.IEnumerable{BrightWire.Models.ExecutionResult})">
             <summary>
             Aligns the output of sequential graph execution into an ordered list of results
             </summary>
             <param name="results">Output from sequential graph execution</param>
+            <returns>The outputs, grouped by row index with the sequences within each row ordered by sequence index</returns>
+        </member>
+        <member name="M:BrightWire.ExtensionMethods.AddSequentialOutput(BrightWire.Models.ExecutionResult,System.Collections.Generic.Dictionary{System.ValueTuple{System.UInt32,System.UInt32},BrightData.IReadOnlyVector{System.Single}})">
+            <summary>
+            Adds the outputs of a single execution result to the lookup, keyed by row and sequence index
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExtensionMethods.OrderSequentialResults(System.Collections.Generic.Dictionary{System.ValueTuple{System.UInt32,System.UInt32},BrightData.IReadOnlyVector{System.Single}})">
+            <summary>
+            Orders the collected outputs by row index, with the sequences within each row ordered by sequence index
+            </summary>
         </member>
         <member name="M:BrightWire.ExtensionMethods.AsGraphData(BrightData.IMatrix{System.Single})">
             <summary>
@@ -2997,7 +3043,10 @@
             <param name="lap">Linear algebra provider</param>
             <param name="fixedSize">The vector size to reduce from</param>
             <param name="reducedSize">The vector size to reduce to</param>
-            <param name="s"></param>
+            <param name="sparsity">The sparsity of the projection matrix: entries are sampled from {-1, 0, +1} with probabilities
+            [1/(2s), 1 - 1/s, 1/(2s)], so larger values produce sparser matrices (must be at least 1)</param>
+            <returns></returns>
+            <exception cref="T:System.ArgumentOutOfRangeException">Thrown if the sparsity is less than 1</exception>
         </member>
         <member name="M:BrightWire.ExtensionMethods.GetTransitions``1(System.Collections.Generic.Dictionary{BrightWire.Models.Bayesian.MarkovModelObservation2{``0},BrightWire.Models.Bayesian.MarkovModelStateTransition{``0}[]},``0,``0)">
             <summary>
@@ -3061,6 +3110,11 @@
             <param name="data">The training data</param>
             <returns>A model that can be used for classification</returns>
         </member>
+        <member name="M:BrightWire.ExtensionMethods.GetNaiveBayesColumnsOrThrow(BrightData.IDataTable)">
+            <summary>
+            Finds the target column and the single index list column of features for naive bayes training
+            </summary>
+        </member>
         <member name="M:BrightWire.ExtensionMethods.TrainMultinomialNaiveBayes(BrightData.IDataTable)">
             <summary>
             Multinomial naive bayes preserves the count of each feature within the model. Useful for long documents.
@@ -3091,10 +3145,11 @@
         </member>
         <member name="M:BrightWire.ExtensionMethods.GetBestClassification(System.Collections.Generic.IEnumerable{System.ValueTuple{System.String,System.Single}})">
             <summary>
-            Finds the classification with the highest weight
+            Finds the classification with the highest weight (the first classification wins ties)
             </summary>
             <param name="classifications">List of weighted classifications</param>
             <returns></returns>
+            <exception cref="T:System.InvalidOperationException">Thrown if no classifications were provided</exception>
         </member>
         <member name="M:BrightWire.ExtensionMethods.TrainSimpleNeuralNetwork(BrightWire.ExecutionGraph.GraphFactory,BrightData.IDataTable,BrightData.IDataTable,BrightWire.IErrorMetric,System.Single,System.UInt32,System.UInt32,System.UInt32,System.Func{BrightWire.ExecutionGraph.GraphFactory,BrightWire.ExecutionGraph.Node.NodeBase},System.Func{BrightWire.ExecutionGraph.GraphFactory.GradientDescentProvider,BrightWire.ICreateTemplateBasedGradientDescent},System.Func{BrightWire.ExecutionGraph.GraphFactory.WeightInitialisationProvider,BrightWire.IWeightInitialisation})">
             <summary>
@@ -3128,11 +3183,17 @@
             <summary>
             Property set implementation
             </summary>
+            <remarks>
+            This implementation is not thread safe; it is intended for single threaded graph configuration.
+            </remarks>
         </member>
         <member name="M:BrightWire.Helper.PropertySet.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single})">
             <summary>
             Property set implementation
             </summary>
+            <remarks>
+            This implementation is not thread safe; it is intended for single threaded graph configuration.
+            </remarks>
         </member>
         <member name="P:BrightWire.Helper.PropertySet.LinearAlgebraProvider">
             <inheritdoc />
@@ -3157,9 +3218,42 @@
             Calculate vector based statistics
             </summary>
         </member>
+        <member name="M:BrightWire.Helper.VectorBasedStatistics.Update(BrightData.IVector{System.Single})">
+            <summary>
+            Incorporates a new data point into the running statistics
+            </summary>
+            <param name="data">The data point to incorporate; must have a size matching <see cref="P:BrightWire.Helper.VectorBasedStatistics.Size"/></param>
+        </member>
+        <member name="M:BrightWire.Helper.VectorBasedStatistics.GetVariance">
+            <summary>
+            Gets the (population) variance of the observed data
+            </summary>
+            <returns>A vector containing the variance; all zeros if no data has been observed</returns>
+        </member>
+        <member name="M:BrightWire.Helper.VectorBasedStatistics.GetSampleVariance">
+            <summary>
+            Gets the sample variance (Bessel's correction) of the observed data
+            </summary>
+            <remarks>
+            Sample variance is only defined when at least two data points have been observed;
+            a zero vector is returned otherwise.
+            </remarks>
+            <returns>A vector containing the sample variance; all zeros if fewer than two data points have been observed</returns>
+        </member>
         <member name="T:BrightWire.InstanceBased.KnnClassifier">
             <summary>
             K Nearest Neighbour classifier
+            </summary>
+            <remarks>
+            The classifier holds one vector per training instance - device memory when running on a
+            GPU linear algebra provider - so dispose it when it is no longer required (it implements
+            <see cref="T:System.IDisposable"/>).
+            </remarks>
+        </member>
+        <member name="F:BrightWire.InstanceBased.KnnClassifier.DistanceEpsilon">
+            <summary>
+            Floor applied to neighbour distances before inverting them into weights, so that an
+            exact match (zero distance) produces a large but finite weight rather than infinity
             </summary>
         </member>
         <member name="T:BrightWire.InstanceBased.Training.KnnClassificationTrainer">
@@ -4044,6 +4138,10 @@
             <summary>
             Use the specified gradient descent optimisation
             </summary>
+            <remarks>
+            When no template based descriptor is in use, this same instance is returned for every weight
+            matrix and will be disposed along with the graph - supply a stateless optimisation in that case.
+            </remarks>
             <param name="optimisation"></param>
             <returns></returns>
         </member>
@@ -4373,7 +4471,7 @@
             The probability of this next state
             </summary>
         </member>
-        <member name="M:BrightWire.Models.Bayesian.MarkovModelStateTransition`1.#ctor(`0,System.Single)">
+        <member name="M:BrightWire.Models.Bayesian.MarkovModelStateTransition`1.#ctor(`0,System.Double)">
             <summary>
             Constructor
             </summary>
@@ -4460,7 +4558,7 @@
         </member>
         <member name="P:BrightWire.Models.Bayesian.MarkovModelObservation3`1.Item3">
             <summary>
-            The third last item
+            The last item
             </summary>
         </member>
         <member name="P:BrightWire.Models.Bayesian.MarkovModelObservation3`1.Transitions">
@@ -4750,20 +4848,27 @@
             <summary>
             Labels for each classification, indexed by classification index.
             </summary>
+            <remarks>
+            Reassigning this property invalidates the cached label lookup table, so label
+            lookups (eg in <see cref="M:BrightWire.Models.ConfusionMatrix.GetCount(System.String,System.String)"/>) always resolve against the labels that
+            were current when the lookup was made
+            </remarks>
         </member>
         <member name="P:BrightWire.Models.ConfusionMatrix.Classifications">
             <summary>
             Array of expected classifications, each containing the actual classification breakdown.
             </summary>
         </member>
-        <member name="M:BrightWire.Models.ConfusionMatrix.#ctor">
-            <summary>
-            Constructor
-            </summary>
-        </member>
         <member name="P:BrightWire.Models.ConfusionMatrix.AsXml">
             <summary>
             Returns the confusion matrix serialized as an XML string.
+            </summary>
+        </member>
+        <member name="P:BrightWire.Models.ConfusionMatrix.ClassificationTable">
+            <summary>
+            Label to index lookup, built from the current <see cref="P:BrightWire.Models.ConfusionMatrix.ClassificationLabels"/>.
+            If a label appears more than once the first index wins, so lookups remain
+            deterministic rather than throwing.
             </summary>
         </member>
         <member name="M:BrightWire.Models.ConfusionMatrix.GetCount(System.String,System.String)">
@@ -5048,6 +5153,15 @@
             The vector indexes to use to encode the other column(s) as a classification target
             </summary>
         </member>
+        <member name="P:BrightWire.Models.InstanceBased.KNearestNeighbours.VectorisationMetaData">
+            <summary>
+            Vectorisation metadata for each feature column (see <see cref="P:BrightWire.Models.InstanceBased.KNearestNeighbours.DataColumns"/>), captured
+            during training. Classifiers use it to encode inference rows exactly as the training
+            instances were encoded (eg one hot encoding of categorical columns). Models constructed
+            without this metadata fall back to reading feature columns as raw floats, which is only
+            consistent with training when every feature column vectorises to a single float.
+            </summary>
+        </member>
         <member name="M:BrightWire.Models.InstanceBased.KNearestNeighbours.CreateClassifier(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32,BrightData.DistanceMetric)">
             <summary>
             Creates a classifier from this model
@@ -5055,6 +5169,11 @@
             <param name="lap">The linear algebra provider</param>
             <param name="k">The number of instances to consider</param>
             <param name="distanceMetric">The distance metric to compare each row with each instance</param>
+            <remarks>
+            The classifier snapshots the model's instances, classifications and vectorisation at
+            creation time; later mutations to this model are not observed by classifiers that have
+            already been created from it.
+            </remarks>
         </member>
         <member name="M:BrightWire.Models.InstanceBased.KNearestNeighbours.WriteTo(System.IO.BinaryWriter)">
             <inheritdoc />
@@ -5075,6 +5194,16 @@
         <member name="T:BrightWire.Models.TreeBased.DecisionTree">
             <summary>
             A decision tree model
+            </summary>
+        </member>
+        <member name="F:BrightWire.Models.TreeBased.DecisionTree.LabelBelow">
+            <summary>
+            Match label of the child node that receives values below a numeric split threshold
+            </summary>
+        </member>
+        <member name="F:BrightWire.Models.TreeBased.DecisionTree.LabelAbove">
+            <summary>
+            Match label of the child node that receives values at or above a numeric split threshold
             </summary>
         </member>
         <member name="T:BrightWire.Models.TreeBased.DecisionTree.Node">
@@ -5525,11 +5654,25 @@
             <summary>
             Classifies rows based on a previously trained model
             </summary>
+            <remarks>
+            Numeric splits route values below the threshold to the "below" child and values at or above
+            the threshold to the "above" child; categorical splits match the row's string value against
+            each child's <see cref="P:BrightWire.Models.TreeBased.DecisionTree.Node.MatchLabel"/>. A row whose category was never seen
+            during training is classified by the node where the lookup failed - typically the majority
+            class of the training rows at that node.
+            </remarks>
         </member>
         <member name="M:BrightWire.TreeBased.DecisionTreeClassifier.#ctor(BrightWire.Models.TreeBased.DecisionTree)">
             <summary>
             Classifies rows based on a previously trained model
             </summary>
+            <remarks>
+            Numeric splits route values below the threshold to the "below" child and values at or above
+            the threshold to the "above" child; categorical splits match the row's string value against
+            each child's <see cref="P:BrightWire.Models.TreeBased.DecisionTree.Node.MatchLabel"/>. A row whose category was never seen
+            during training is classified by the node where the lookup failed - typically the majority
+            class of the training rows at that node.
+            </remarks>
         </member>
         <member name="T:BrightWire.TreeBased.RandomForestClassifier">
             <summary>
@@ -5543,37 +5686,40 @@
             is chosen by maximizing information gain (reduction in entropy).
             </summary>
             <remarks>
+            Only categorical and numeric feature columns are used - index list, tensor and date/time
+            columns are ignored, and training throws if no usable feature columns remain. Feature
+            columns must not contain null values.
             Reference: https://en.wikipedia.org/wiki/Decision_tree_learning
             </remarks>
         </member>
         <member name="T:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute">
             <summary>
             Represents a single attribute split during tree construction.
-            A split is either a categorical value match or a numeric threshold comparison.
+            A split is either a multiway categorical split over a column's distinct values
+            or a numeric threshold comparison.
             </summary>
         </member>
-        <member name="M:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.#ctor(System.UInt32,System.String)">
+        <member name="M:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.#ctor(System.UInt32)">
             <summary>
-            Creates a categorical attribute split that matches a specific category value.
+            Creates a categorical attribute that partitions a column by its distinct values.
             </summary>
             <param name="columnIndex">The column to split on.</param>
-            <param name="category">The category value to match.</param>
         </member>
         <member name="M:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.#ctor(System.UInt32,System.Double)">
             <summary>
             Creates a numeric attribute split using a threshold comparison.
             </summary>
             <param name="columnIndex">The column to split on.</param>
-            <param name="split">The threshold value. Values below go left, values above go right.</param>
+            <param name="split">The threshold value. Values below go below, values at or above go above.</param>
         </member>
         <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.ColumnIndex">
             <summary>
             Gets the column index this attribute split operates on.
             </summary>
         </member>
-        <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.Category">
+        <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.IsCategorical">
             <summary>
-            Gets the category value for categorical splits, or null for numeric splits.
+            True if this attribute splits a column categorically, false for numeric threshold splits.
             </summary>
         </member>
         <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.Split">
@@ -5593,19 +5739,11 @@
         <member name="M:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.Partition(System.Collections.Generic.IEnumerable{BrightWire.TreeBased.Training.DecisionTreeTrainer.InMemoryRow})">
             <summary>
             Partitions the given rows into groups based on this attribute split.
+            Categorical attributes group rows by the column's distinct values; numeric attributes
+            group rows as below or above the threshold.
             </summary>
             <param name="rows">The rows to partition.</param>
             <returns>A dictionary mapping partition labels to the rows belonging to each partition.</returns>
-        </member>
-        <member name="F:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.LabelBelow">
-            <summary>
-            Label used for rows below the numeric threshold.
-            </summary>
-        </member>
-        <member name="F:BrightWire.TreeBased.Training.DecisionTreeTrainer.Attribute.LabelAbove">
-            <summary>
-            Label used for rows at or above the numeric threshold.
-            </summary>
         </member>
         <member name="T:BrightWire.TreeBased.Training.DecisionTreeTrainer.InMemoryRow">
             <summary>
@@ -5718,11 +5856,6 @@
             Cached at assignment time for O(1) access.
             </summary>
         </member>
-        <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Node.Leaves">
-            <summary>
-            Gets the number of leaf nodes in the subtree rooted at this node.
-            </summary>
-        </member>
         <member name="P:BrightWire.TreeBased.Training.DecisionTreeTrainer.Node.IsLeaf">
             <summary>
             Gets a value indicating whether this node is a leaf (pure or single-class).
@@ -5788,6 +5921,7 @@
             <param name="config">Optional configuration for controlling tree growth. Defaults to unrestricted growth.</param>
             <returns>A trained <see cref="T:BrightWire.Models.TreeBased.DecisionTree"/> model.</returns>
             <exception cref="T:System.ArgumentNullException">Thrown when table is null.</exception>
+            <exception cref="T:System.ArgumentException">Thrown when the table has no rows or no categorical or numeric feature columns.</exception>
         </member>
         <member name="M:BrightWire.TreeBased.Training.DecisionTreeTrainer.GetInformationGain(System.Double,System.Double,BrightWire.TreeBased.Training.DecisionTreeTrainer.Node[])">
             <summary>

@@ -31,12 +31,14 @@ namespace BrightWire
             var executionContext = new GraphExecutionContext(engine);
             var userNotifications = engine.Context.UserNotifications;
 
-#if !DEBUG
-            var testId = Guid.NewGuid();
-            userNotifications?.OnStartOperation(testId);
-            await engine.Test(testData, 128, percentage => userNotifications?.OnOperationProgress(testId, percentage));
-            userNotifications?.OnCompleteOperation(testId, false);
-#endif
+            // Establish a baseline score before training so that the first in-loop test only reports
+            // an improvement when the model has actually got better than its untrained state. The
+            // baseline test runs in every build configuration - skipping it in DEBUG made the two
+            // configurations behave differently and caused the first test to look like an improvement.
+            var baselineId = Guid.NewGuid();
+            userNotifications?.OnStartOperation(baselineId);
+            await engine.Test(testData, 128, percentage => userNotifications?.OnOperationProgress(baselineId, percentage));
+            userNotifications?.OnCompleteOperation(baselineId, false);
 
             var count = 0;
             GraphModel? ret = null;
@@ -44,17 +46,22 @@ namespace BrightWire
                 var id = Guid.NewGuid();
                 userNotifications?.OnStartOperation(id);
                 await engine.Train(executionContext, percentage => userNotifications?.OnOperationProgress(id, percentage));
+                userNotifications?.OnCompleteOperation(id, false);
                 if (++count == testCadence) {
-                    userNotifications?.OnStartOperation(id);
-                    if (await engine.Test(testData, 128, percentage => userNotifications?.OnOperationProgress(id, percentage)) && onImprovement != null) {
+                    count = 0;
+                    // Each test gets its own operation id so that start/complete notifications stay
+                    // balanced (the training operation above is completed before the test begins)
+                    var testId = Guid.NewGuid();
+                    userNotifications?.OnStartOperation(testId);
+                    var improved = await engine.Test(testData, 128, percentage => userNotifications?.OnOperationProgress(testId, percentage));
+                    userNotifications?.OnCompleteOperation(testId, false);
+                    if (improved && onImprovement != null) {
                         ret = new GraphModel {
                             Graph = engine.Graph
                         };
                         onImprovement(ret);
                     }
-                    count = 0;
                 }
-                userNotifications?.OnCompleteOperation(id, false);
             }
 
             return ret;
@@ -137,53 +144,52 @@ namespace BrightWire
             return ret;
         }
 
-		/// <summary>
-		/// Aligns the output of sequential graph execution into an ordered list of results
-		/// </summary>
-		/// <param name="results">Output from sequential graph execution</param>
-	    public static async Task<IReadOnlyVector<float>[][]> OrderSequentialOutput(this IAsyncEnumerable<ExecutionResult> results)
-	    {
-		    var ret = new Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>>();
-		    await foreach (var result in results) {
-			    var sequenceIndex = result.MiniBatchSequence.SequenceIndex;
-			    var rows = result.MiniBatchSequence.MiniBatch.Rows;
-                var outputRows = result.Output;
-			    for (var i = 0; i < outputRows.Length; i++) {
-				    var rowIndex = rows[i];
-				    ret.Add((rowIndex, sequenceIndex), outputRows[i]);
-			    }
-		    }
-		    return ret.GroupBy(d => d.Key.RowIndex)
-				.Select(g => (g.Key, g.OrderBy(d => d.Key.SequenceIndex).Select(d => d.Value).ToArray()))
-				.OrderBy(d => d.Key)
-				.Select(d => d.Item2)
-				.ToArray()
-			;
-	    }
+        /// <summary>
+        /// Aligns the output of sequential graph execution into an ordered list of results
+        /// </summary>
+        /// <param name="results">Output from sequential graph execution</param>
+        /// <returns>The outputs, grouped by row index with the sequences within each row ordered by sequence index</returns>
+        public static async Task<IReadOnlyVector<float>[][]> OrderSequentialOutput(this IAsyncEnumerable<ExecutionResult> results)
+        {
+            var output = new Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>>();
+            await foreach (var result in results)
+                AddSequentialOutput(result, output);
+            return OrderSequentialResults(output);
+        }
 
         /// <summary>
         /// Aligns the output of sequential graph execution into an ordered list of results
         /// </summary>
         /// <param name="results">Output from sequential graph execution</param>
+        /// <returns>The outputs, grouped by row index with the sequences within each row ordered by sequence index</returns>
         public static IReadOnlyVector<float>[][] OrderSequentialOutput(this IEnumerable<ExecutionResult> results)
         {
-            var ret = new Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>>();
-            foreach (var result in results) {
-                var sequenceIndex = result.MiniBatchSequence.SequenceIndex;
-                var rows = result.MiniBatchSequence.MiniBatch.Rows;
-                var outputRows = result.Output;
-                for (var i = 0; i < outputRows.Length; i++) {
-                    var rowIndex = rows[i];
-                    ret.Add((rowIndex, sequenceIndex), outputRows[i]);
-                }
-            }
-            return ret.GroupBy(d => d.Key.RowIndex)
-                    .Select(g => (g.Key, g.OrderBy(d => d.Key.SequenceIndex).Select(d => d.Value).ToArray()))
-                    .OrderBy(d => d.Key)
-                    .Select(d => d.Item2)
-                    .ToArray()
-                ;
+            var output = new Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>>();
+            foreach (var result in results)
+                AddSequentialOutput(result, output);
+            return OrderSequentialResults(output);
         }
+
+        /// <summary>
+        /// Adds the outputs of a single execution result to the lookup, keyed by row and sequence index
+        /// </summary>
+        static void AddSequentialOutput(ExecutionResult result, Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>> output)
+        {
+            var sequenceIndex = result.MiniBatchSequence.SequenceIndex;
+            var rows = result.MiniBatchSequence.MiniBatch.Rows;
+            var outputRows = result.Output;
+            for (var i = 0; i < outputRows.Length; i++)
+                output[(rows[i], sequenceIndex)] = outputRows[i];
+        }
+
+        /// <summary>
+        /// Orders the collected outputs by row index, with the sequences within each row ordered by sequence index
+        /// </summary>
+        static IReadOnlyVector<float>[][] OrderSequentialResults(Dictionary<(uint RowIndex, uint SequenceIndex), IReadOnlyVector<float>> output) =>
+            output.GroupBy(d => d.Key.RowIndex)
+                .OrderBy(d => d.Key)
+                .Select(g => g.OrderBy(d => d.Key.SequenceIndex).Select(d => d.Value).ToArray())
+                .ToArray();
 
         /// <summary>
         /// Converts the matrix to a generic IGraphData

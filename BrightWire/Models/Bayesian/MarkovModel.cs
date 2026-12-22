@@ -18,14 +18,14 @@ namespace BrightWire.Models.Bayesian
         /// <summary>
         /// The probability of this next state
         /// </summary>
-        public float Probability { get; }
+        public double Probability { get; }
 
         /// <summary>
         /// Constructor
         /// </summary>
         /// <param name="nextState"></param>
         /// <param name="probability"></param>
-        public MarkovModelStateTransition(T nextState, float probability)
+        public MarkovModelStateTransition(T nextState, double probability)
         {
             NextState = nextState;
             Probability = probability;
@@ -81,7 +81,7 @@ namespace BrightWire.Models.Bayesian
         /// <returns></returns>
         public override int GetHashCode()
         {
-            return Item1.GetHashCode() ^ Item2.GetHashCode();
+            return HashCode.Combine(Item1, Item2);
         }
 
         /// <inheritdoc />
@@ -134,7 +134,7 @@ namespace BrightWire.Models.Bayesian
         public T Item2 { get; }
 
         /// <summary>
-        /// The third last item
+        /// The last item
         /// </summary>
         public T Item3 { get; }
 
@@ -169,7 +169,7 @@ namespace BrightWire.Models.Bayesian
         /// <returns></returns>
         public override int GetHashCode()
         {
-            return Item1.GetHashCode() ^ Item2.GetHashCode() ^ Item3.GetHashCode();
+            return HashCode.Combine(Item1, Item2, Item3);
         }
 
         /// <inheritdoc />

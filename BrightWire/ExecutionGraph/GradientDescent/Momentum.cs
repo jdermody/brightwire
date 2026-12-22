@@ -14,7 +14,7 @@ namespace BrightWire.ExecutionGraph.GradientDescent
 
         public override void Update(IMatrix<float> source, IMatrix<float> delta, ILearningContext context)
         {
-            _cache.AddInPlace(delta, 1f, _momentum);
+            _cache.AddInPlace(delta, _momentum, 1f);
             _updater.Update(source, _cache, context);
         }
 

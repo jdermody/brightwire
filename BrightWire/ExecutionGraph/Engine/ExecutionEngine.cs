@@ -41,72 +41,88 @@ namespace BrightWire.ExecutionGraph.Engine
         public async IAsyncEnumerable<ExecutionResult> Execute(IDataSource dataSource, uint batchSize = 128, Action<float>? batchCompleteCallback = null, bool wantInputInExecutionResults = false, [EnumeratorCancellation] CancellationToken ct = default)
         {
             LinearAlgebraProvider.PushScope();
-            DataSource = dataSource;
-            var provider = new MiniBatchProvider(dataSource, null);
-            using var executionContext = new GraphExecutionContext(this, wantInputInExecutionResults);
-            // ReSharper disable once AccessToDisposedClosure
-            executionContext.Add(provider.GetMiniBatches(batchSize));
+            try {
+                DataSource = dataSource;
+                var provider = new MiniBatchProvider(dataSource, null);
+                using var executionContext = new GraphExecutionContext(this, wantInputInExecutionResults);
+                // ReSharper disable once AccessToDisposedClosure
+                executionContext.Add(provider.GetMiniBatches(batchSize));
 
-            await foreach (var result in GraphBatchProcessor.ExecuteBatchLoop(LinearAlgebraProvider, executionContext, _hooks, Start, batchCompleteCallback, ct))
-                yield return result;
-
-            LinearAlgebraProvider.PopScope();
+                await foreach (var result in GraphBatchProcessor.ExecuteBatchLoop(LinearAlgebraProvider, executionContext, _hooks, Start, batchCompleteCallback, ct))
+                    yield return result;
+            } finally {
+                LinearAlgebraProvider.PopScope();
+            }
         }
 
         public async IAsyncEnumerable<ExecutionResult> Execute(float[] input, [EnumeratorCancellation] CancellationToken ct = default)
         {
             LinearAlgebraProvider.PushScope();
-            DataSource = new SingleRowDataSource(input, LinearAlgebraProvider, false, MiniBatchSequenceType.Standard, 0);
-            var provider = new MiniBatchProvider(DataSource, null);
-            using var executionContext = new GraphExecutionContext(this);
-            executionContext.Add(provider.GetMiniBatches(1));
+            try {
+                DataSource = new SingleRowDataSource(input, LinearAlgebraProvider, false, MiniBatchSequenceType.Standard, 0);
+                var provider = new MiniBatchProvider(DataSource, null);
+                using var executionContext = new GraphExecutionContext(this);
+                executionContext.Add(provider.GetMiniBatches(1));
 
-            while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                LinearAlgebraProvider.PushScope();
-                using var context = (await ProcessOperation(executionContext, operation, ct).First());
-                yield return context.Results.Single();
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
+                    LinearAlgebraProvider.PushScope();
+                    try {
+                        using var context = (await ProcessOperation(executionContext, operation, ct).First());
+                        yield return context.Results.Single();
+                    } finally {
+                        LinearAlgebraProvider.PopScope();
+                    }
+                }
+            } finally {
                 LinearAlgebraProvider.PopScope();
+                DataSource = null;
             }
-            LinearAlgebraProvider.PopScope();
-            DataSource = null;
         }
 
         public async IAsyncEnumerable<ExecutionResult> ExecuteSequential(float[][] input, [EnumeratorCancellation] CancellationToken ct = default)
         {
             LinearAlgebraProvider.PushScope();
-            DataSource = new SequentialRowDataSource(input, LinearAlgebraProvider);
-            var provider = new MiniBatchProvider(DataSource, null);
-            using var executionContext = new GraphExecutionContext(this);
-            // ReSharper disable once AccessToDisposedClosure
-            executionContext.Add(provider.GetMiniBatches(1));
+            try {
+                DataSource = new SequentialRowDataSource(input, LinearAlgebraProvider);
+                var provider = new MiniBatchProvider(DataSource, null);
+                using var executionContext = new GraphExecutionContext(this);
+                // ReSharper disable once AccessToDisposedClosure
+                executionContext.Add(provider.GetMiniBatches(1));
 
-            while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                LinearAlgebraProvider.PushScope();
-                await foreach (var context in ProcessOperation(executionContext, operation, ct)) {
-                    yield return context.Results.Single();
-                    context.Dispose();
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
+                    LinearAlgebraProvider.PushScope();
+                    try {
+                        await foreach (var context in ProcessOperation(executionContext, operation, ct)) {
+                            yield return context.Results.Single();
+                            context.Dispose();
+                        }
+                    } finally {
+                        LinearAlgebraProvider.PopScope();
+                    }
                 }
+            } finally {
                 LinearAlgebraProvider.PopScope();
+                DataSource = null;
             }
-
-            LinearAlgebraProvider.PopScope();
-            DataSource = null;
         }
 
         public async IAsyncEnumerable<ExecutionResult> ExecuteSingleSequentialStep(GraphExecutionContext executionContext, uint sequenceIndex, float[] input, MiniBatchSequenceType sequenceType, [EnumeratorCancellation] CancellationToken ct = default)
         {
             LinearAlgebraProvider.PushScope();
-            DataSource = new SingleRowDataSource(input, LinearAlgebraProvider, true, sequenceType, sequenceIndex);
-            var provider = new MiniBatchProvider(DataSource, LinearAlgebraProvider.Context.Random);
-            // ReSharper disable once AccessToDisposedClosure
-            executionContext.Add(provider.GetMiniBatches(1));
+            try {
+                DataSource = new SingleRowDataSource(input, LinearAlgebraProvider, true, sequenceType, sequenceIndex);
+                var provider = new MiniBatchProvider(DataSource, LinearAlgebraProvider.Context.Random);
+                // ReSharper disable once AccessToDisposedClosure
+                executionContext.Add(provider.GetMiniBatches(1));
 
-            while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                using var context = (await ProcessOperation(executionContext, operation, ct).First());
-                yield return context.Results.Single();
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
+                    using var context = (await ProcessOperation(executionContext, operation, ct).First());
+                    yield return context.Results.Single();
+                }
+            } finally {
+                LinearAlgebraProvider.PopScope();
+                DataSource = null;
             }
-            LinearAlgebraProvider.PopScope();
-            DataSource = null;
         }
 
         async IAsyncEnumerable<IGraphContext> ProcessOperation(GraphExecutionContext executionContext, IGraphOperation operation, [EnumeratorCancellation] CancellationToken ct = default)

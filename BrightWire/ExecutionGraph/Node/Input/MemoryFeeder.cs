@@ -23,6 +23,8 @@ namespace BrightWire.ExecutionGraph.Node.Input
                 var delta = deltaVector.Segment.ToNewArray();
 
                 var learningRate = context.LearningContext!.LearningRate;
+                if (delta.Length != _source.Data.Length)
+                    throw new ArgumentException($"Error signal width {delta.Length} does not match the memory size {_source.Data.Length}");
                 for (uint j = 0; j < _source.Data.Length; j++) {
                     _source.Data[j] += delta[j] * learningRate;
                 }

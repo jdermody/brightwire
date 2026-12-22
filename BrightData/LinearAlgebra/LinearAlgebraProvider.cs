@@ -119,6 +119,21 @@ namespace BrightData.LinearAlgebra
         internal bool RemoveFromScope(IDisposable obj) => _isPoppingScope || (Scope.FirstOrDefault()?.TryRemove(new KeyValuePair<IDisposable, bool>(obj, true)) ?? false);
 
         /// <summary>
+        /// Removes an object from scope tracking so it is NOT disposed when the current scope is popped.
+        /// The caller then owns the object's lifetime and must dispose it explicitly. Used for graph-owned
+        /// state (e.g. recurrent hidden state) that must outlive the per-step scope it was created in.
+        /// </summary>
+        /// <param name="obj">The object to detach from scope tracking</param>
+        /// <returns>True if the object was found and removed</returns>
+        public bool DetachFromScope(IDisposable obj) => RemoveFromScope(obj);
+
+        /// <summary>
+        /// The number of currently active (nested) scopes. Exposed for tests so that scope
+        /// push/pop balance (leak detection) can be asserted end-to-end.
+        /// </summary>
+        internal int ScopeDepth => Scope.Count;
+
+        /// <summary>
         /// Creates a tensor segment from an array
         /// </summary>
         /// <param name="data"></param>

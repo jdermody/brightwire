@@ -42,7 +42,7 @@ namespace BrightWire.ExecutionGraph.DataTableAdapter
                 }
             }
             if (!foundData)
-                throw new Exception("No data found");
+                throw new InvalidOperationException("No data found");
 
             _sequenceLengthsAreVaried = sequenceLengthsAreVaried;
         }

@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text;
 using System.Xml;
 using BrightData;
+using BrightData.Helper;
 using BrightData.LinearAlgebra;
 using BrightWire.ExecutionGraph.Helper;
 using BrightWire.ExecutionGraph.Node;
@@ -28,6 +29,10 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
 
         public void Dispose()
         {
+            // backpropagation has completed by the time the context is disposed, so release the
+            // per-step IBackpropagate resources (e.g. SimpleAttention's cached softmax) to avoid a leak
+            foreach (var item in _forward)
+                item.Backpropagation?.Dispose();
         }
 
         public GraphExecutionContext ExecutionContext { get; }
@@ -79,8 +84,15 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             foreach (var item in curr.Backpropagate(this, delta, curr)) {
                 if (item.HasValue) {
 #if DEBUG
-                    if(ErrorSignal?.HasValue == true && ErrorSignal.GetMatrix() != item.GetMatrix())
-                        throw new Exception("Unexpected");
+                    // compare shape + values: IMatrix has no != overload, so the previous reference
+                    // comparison would spuriously throw for two distinct-but-equal matrices (fan-out)
+                    if (ErrorSignal?.HasValue == true) {
+                        var existing = ErrorSignal.GetMatrix();
+                        var incoming = item.GetMatrix();
+                        if (existing.RowCount != incoming.RowCount || existing.ColumnCount != incoming.ColumnCount
+                            || !Math<float>.AreApproximatelyEqual(existing, incoming))
+                            throw new InvalidOperationException("Unexpected");
+                    }
 #endif
                     ErrorSignal = item;
                 }

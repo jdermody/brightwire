@@ -12857,6 +12857,21 @@
             <param name="obj"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.DetachFromScope(System.IDisposable)">
+            <summary>
+            Removes an object from scope tracking so it is NOT disposed when the current scope is popped.
+            The caller then owns the object's lifetime and must dispose it explicitly. Used for graph-owned
+            state (e.g. recurrent hidden state) that must outlive the per-step scope it was created in.
+            </summary>
+            <param name="obj">The object to detach from scope tracking</param>
+            <returns>True if the object was found and removed</returns>
+        </member>
+        <member name="P:BrightData.LinearAlgebra.LinearAlgebraProvider`1.ScopeDepth">
+            <summary>
+            The number of currently active (nested) scopes. Exposed for tests so that scope
+            push/pop balance (leak detection) can be asserted end-to-end.
+            </summary>
+        </member>
         <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.CreateSegment(`0[])">
             <summary>
             Creates a tensor segment from an array

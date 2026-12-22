@@ -31,7 +31,7 @@ namespace BrightWire.ExecutionGraph.Node.Helper
 
         public override (NodeBase FromNode, IGraphData Output, Func<IBackpropagate>? BackProp) ForwardSingleStep(IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
-            var tensor = signal.Get4DTensor() ?? throw new Exception("No data");
+            var tensor = signal.Get4DTensor() ?? throw new InvalidOperationException("No data");
             var rowList = new IVector<float>[tensor.Count];
 
             for(uint i = 0; i < tensor.Count; i++) {

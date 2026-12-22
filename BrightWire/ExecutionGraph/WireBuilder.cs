@@ -337,6 +337,11 @@ namespace BrightWire.ExecutionGraph
         /// <returns></returns>
         public WireBuilder AddMaxPooling(uint filterWidth, uint filterHeight, uint xStride, uint yStride, string? name = null)
         {
+            if (_width < filterWidth)
+                throw new ArgumentException($"Max pooling filter width {filterWidth} exceeds the available input width {_width}", nameof(filterWidth));
+            if (_height < filterHeight)
+                throw new ArgumentException($"Max pooling filter height {filterHeight} exceeds the available input height {_height}", nameof(filterHeight));
+
             SetNode(_factory.CreateMaxPool(filterWidth, filterHeight, xStride, yStride, name));
 
             _width = (_width - filterWidth) / xStride + 1;
@@ -359,6 +364,11 @@ namespace BrightWire.ExecutionGraph
         /// <returns></returns>
         public WireBuilder AddConvolutional(uint filterCount, uint padding, uint filterWidth, uint filterHeight, uint xStride, uint yStride, bool shouldBackpropagate = true, string? name = null)
         {
+            if (_width + (2 * padding) < filterWidth)
+                throw new ArgumentException($"Convolutional filter width {filterWidth} exceeds the available width {_width} + 2*{padding} padding = {_width + (2 * padding)}", nameof(filterWidth));
+            if (_height + (2 * padding) < filterHeight)
+                throw new ArgumentException($"Convolutional filter height {filterHeight} exceeds the available height {_height} + 2*{padding} padding = {_height + (2 * padding)}", nameof(filterHeight));
+
             SetNode(_factory.CreateConvolutional(_depth, filterCount, padding, filterWidth, filterHeight, xStride, yStride, shouldBackpropagate, name));
 
             _width = (_width + (2 * padding) - filterWidth) / xStride + 1;

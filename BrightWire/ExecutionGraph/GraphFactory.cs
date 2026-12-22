@@ -523,10 +523,10 @@ namespace BrightWire.ExecutionGraph
 		public WireBuilder Add(WireBuilder input1, WireBuilder input2, string? name = null)
         {
             if (input1.CurrentSize != input2.CurrentSize)
-                throw new Exception("Input wires have different sizes");
+                throw new ArgumentException("Input wires have different sizes");
             if (input1.LastNode == null || input2.LastNode == null)
-                throw new Exception("Two nodes not found");
-			return Add(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
+                throw new InvalidOperationException("Two nodes not found");
+   return Add(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
 		}
 
         /// <summary>
@@ -539,10 +539,10 @@ namespace BrightWire.ExecutionGraph
 		public WireBuilder Subtract(WireBuilder input1, WireBuilder input2, string? name = null)
 		{
             if (input1.CurrentSize != input2.CurrentSize)
-                throw new Exception("Input wires have different sizes");
+                throw new ArgumentException("Input wires have different sizes");
             if (input1.LastNode == null || input2.LastNode == null)
-                throw new Exception("Two nodes not found");
-			return Subtract(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
+                throw new InvalidOperationException("Two nodes not found");
+   return Subtract(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
 		}
 
         /// <summary>
@@ -586,10 +586,10 @@ namespace BrightWire.ExecutionGraph
 		public WireBuilder Multiply(WireBuilder input1, WireBuilder input2, string? name = null)
 		{
             if (input1.CurrentSize != input2.CurrentSize)
-                throw new Exception("Input wires have different sizes");
+                throw new ArgumentException("Input wires have different sizes");
             if (input1.LastNode == null || input2.LastNode == null)
-                throw new Exception("Two nodes not found");
-			return Multiply(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
+                throw new InvalidOperationException("Two nodes not found");
+   return Multiply(input1.CurrentSize, input1.LastNode, input2.LastNode, name);
 		}
 
         /// <summary>
@@ -761,7 +761,8 @@ namespace BrightWire.ExecutionGraph
 		/// </summary>
 		/// <param name="decay">Decay parameter</param>
 		/// <param name="decay2">Second decay parameter</param>
-		public ICreateTemplateBasedGradientDescent Adam(float decay = 0.9f, float decay2 = 0.99f) => new AdamDescriptor(decay, decay2);
+		/// <param name="useStepCount">If true (default), bias correction uses the per-optimiser update step count; if false, it uses the epoch count (legacy behaviour)</param>
+		public ICreateTemplateBasedGradientDescent Adam(float decay = 0.9f, float decay2 = 0.99f, bool useStepCount = true) => new AdamDescriptor(decay, decay2, useStepCount);
 
 		/// <summary>
 		/// Creates a L1 regularisation gradient descent optimiser
@@ -813,7 +814,7 @@ namespace BrightWire.ExecutionGraph
 			/// <summary>
 			/// L2 regularisation
 			/// </summary>
-			public ICreateGradientDescent L2 { get; } = new L1RegularisationDescriptor(0.5f);
+			public ICreateGradientDescent L2 { get; } = new L2RegularisationDescriptor(0.5f);
 		}
 		/// <summary>
 		/// Prebuilt regularisation
@@ -849,6 +850,11 @@ namespace BrightWire.ExecutionGraph
 			/// Rms prop gradient descent
 			/// </summary>
 			public ICreateTemplateBasedGradientDescent RmsProp { get; } = new RmsPropDescriptor();
+
+			/// <summary>
+			/// Vanilla stochastic gradient descent
+			/// </summary>
+			public ICreateGradientDescent SimpleGradientDescent { get; } = new StochasticGradientDescentDescriptor();
 		}
 		/// <summary>
 		/// Prebuilt gradient descent optimisers

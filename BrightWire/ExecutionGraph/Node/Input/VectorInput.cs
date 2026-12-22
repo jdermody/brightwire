@@ -31,6 +31,8 @@ namespace BrightWire.ExecutionGraph.Node.Input
             var temp = SpanOwner<float>.Empty;
             var array = delta.Segment.GetSpan(ref temp, out var wasTempUsed);
             try {
+                if (array.Length != data.Length)
+                    throw new ArgumentException($"Error signal size {array.Length} does not match the input vector size {data.Length}");
                 for (var j = 0; j < data.Length; j++)
                     data[j] += array[j] * learningContext.LearningRate;
             }

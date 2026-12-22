@@ -48,10 +48,17 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
         public void UpdateBias(IMatrix<float> delta, ILearningContext context)
         {
+            // average the bias gradient over the batch (row count) to match FeedForward.UpdateBias.
+            // The previous 1/columnSums.Size divided by the output (column) count, which is wrong.
             using var columnSums = delta.ColumnSums();
-            columnSums.MultiplyInPlace(1f / columnSums.Size);
+            columnSums.MultiplyInPlace(1f / delta.RowCount);
             _bias.AddInPlace(columnSums, 1f, context.LearningRate);
         }
+
+        /// <summary>
+        /// Test-only accessor for the tied bias so unit tests can observe its value before/after an update.
+        /// </summary>
+        internal IVector<float> BiasForTesting => _bias;
 
         public override (NodeBase FromNode, IGraphData Output, Func<IBackpropagate>? BackProp) ForwardSingleStep(IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
@@ -86,6 +93,12 @@ namespace BrightWire.ExecutionGraph.Node.Layer
         public override void OnDeserialise(IReadOnlyDictionary<string, NodeBase> graph)
         {
             _layer = (IFeedForward)graph[_layerId];
+        }
+
+        protected override void DisposeInternal(bool isDisposing)
+        {
+            if (isDisposing)
+                _bias?.Dispose();
         }
 
         public override void WriteTo(BinaryWriter writer)

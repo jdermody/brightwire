@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -44,28 +43,31 @@ namespace BrightWire.Models
             /// </summary>
             public ActualClassification[] ActualClassifications { get; set; } = [];
         }
-        readonly Lazy<Dictionary<string, int>> _classificationTable;
+        string[] _classificationLabels = [];
+        Dictionary<string, int>? _classificationTable;
 
         /// <summary>
         /// Labels for each classification, indexed by classification index.
         /// </summary>
-        public string[] ClassificationLabels { get; set; } = [];
+        /// <remarks>
+        /// Reassigning this property invalidates the cached label lookup table, so label
+        /// lookups (eg in <see cref="GetCount"/>) always resolve against the labels that
+        /// were current when the lookup was made
+        /// </remarks>
+        public string[] ClassificationLabels
+        {
+            get => _classificationLabels;
+            set
+            {
+                _classificationLabels = value;
+                _classificationTable = null;
+            }
+        }
 
         /// <summary>
         /// Array of expected classifications, each containing the actual classification breakdown.
         /// </summary>
         public ExpectedClassification[] Classifications { get; set; } = [];
-
-        /// <summary>
-        /// Constructor
-        /// </summary>
-        public ConfusionMatrix()
-        {
-            _classificationTable = new(() => ClassificationLabels
-                .Select((c, i) => (c, i))
-                .ToDictionary(d => d.c, d => d.i))
-            ;
-        }
 
         /// <summary>
         /// Returns the confusion matrix serialized as an XML string.
@@ -75,33 +77,53 @@ namespace BrightWire.Models
             get
             {
                 var ret = new StringBuilder();
-                using var writer = XmlWriter.Create(new StringWriter(ret));
-                writer.WriteStartElement("confusion-matrix");
-                foreach (var expected in Classifications)
-                {
-                    writer.WriteStartElement("expected-classification");
-                    writer.WriteAttributeString("label",
-                        expected.ClassificationIndex >= 0 && expected.ClassificationIndex < ClassificationLabels.Length
-                            ? ClassificationLabels[expected.ClassificationIndex]
-                            : "unknown");
-                    foreach (var actual in expected.ActualClassifications)
+                // the writer must be disposed so that buffered xml is flushed to the string builder.
+                // the scope is explicit because a `using var` would only dispose (and flush) after
+                // the return value was read, producing an empty string
+                using (var writer = XmlWriter.Create(new StringWriter(ret))) {
+                    writer.WriteStartElement("confusion-matrix");
+                    foreach (var expected in Classifications)
                     {
-                        writer.WriteStartElement("actual-classification");
+                        writer.WriteStartElement("expected-classification");
                         writer.WriteAttributeString("label",
-                            actual.ClassificationIndex >= 0 && actual.ClassificationIndex < ClassificationLabels.Length
-                                ? ClassificationLabels[actual.ClassificationIndex]
+                            expected.ClassificationIndex >= 0 && expected.ClassificationIndex < ClassificationLabels.Length
+                                ? ClassificationLabels[expected.ClassificationIndex]
                                 : "unknown");
-                        writer.WriteAttributeString("count", actual.Count.ToString());
+                        foreach (var actual in expected.ActualClassifications)
+                        {
+                            writer.WriteStartElement("actual-classification");
+                            writer.WriteAttributeString("label",
+                                actual.ClassificationIndex >= 0 && actual.ClassificationIndex < ClassificationLabels.Length
+                                    ? ClassificationLabels[actual.ClassificationIndex]
+                                    : "unknown");
+                            writer.WriteAttributeString("count", actual.Count.ToString());
+                            writer.WriteEndElement();
+                        }
                         writer.WriteEndElement();
                     }
                     writer.WriteEndElement();
                 }
-                writer.WriteEndElement();
                 return ret.ToString();
             }
         }
 
-        Dictionary<string, int> ClassificationTable => _classificationTable.Value;
+        /// <summary>
+        /// Label to index lookup, built from the current <see cref="ClassificationLabels"/>.
+        /// If a label appears more than once the first index wins, so lookups remain
+        /// deterministic rather than throwing.
+        /// </summary>
+        Dictionary<string, int> ClassificationTable => _classificationTable ??= BuildClassificationTable();
+
+        Dictionary<string, int> BuildClassificationTable()
+        {
+            var labels = _classificationLabels;
+            var table = new Dictionary<string, int>(labels.Length);
+            for (var i = 0; i < labels.Length; i++) {
+                if (!table.ContainsKey(labels[i]))
+                    table.Add(labels[i], i);
+            }
+            return table;
+        }
 
         /// <summary>
         /// Returns the count of a given expected versus actual classification pair.

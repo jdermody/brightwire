@@ -1,4 +1,6 @@
-﻿using BrightWire.ExecutionGraph.Node;
+﻿using System;
+using System.Globalization;
+using BrightWire.ExecutionGraph.Node;
 
 namespace BrightWire.ExecutionGraph.Action
 {
@@ -19,10 +21,15 @@ namespace BrightWire.ExecutionGraph.Action
         public void Initialise(string data)
         {
             var pos = data.IndexOf(':');
-            _min = float.Parse(data[..pos]);
-            _max = float.Parse(data[(pos + 1)..]);
+            if (pos < 0)
+                throw new FormatException($"Invalid ConstrainSignal data (expected 'min:max'): '{data}'");
+            // use the invariant culture so round-tripping is independent of the machine's decimal separator
+            if (!float.TryParse(data[..pos], NumberStyles.Float, CultureInfo.InvariantCulture, out _min))
+                throw new FormatException($"Invalid min value in ConstrainSignal data: '{data}'");
+            if (!float.TryParse(data[(pos + 1)..], NumberStyles.Float, CultureInfo.InvariantCulture, out _max))
+                throw new FormatException($"Invalid max value in ConstrainSignal data: '{data}'");
         }
 
-        public string Serialise() => $"{_min}:{_max}";
+        public string Serialise() => $"{_min.ToString(CultureInfo.InvariantCulture)}:{_max.ToString(CultureInfo.InvariantCulture)}";
     }
 }

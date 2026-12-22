@@ -16,8 +16,8 @@ namespace BrightWire.ExecutionGraph.DataTableAdapter
         protected TypedRowBasedDataTableAdapterBase(IDataTable dataTable, uint[] featureColumns) : base(dataTable, featureColumns)
         {
             _featureColumns = featureColumns;
-            _requiredTargetColumnIndex = _targetColumnIndex ?? throw new Exception("Target column is required on data table");
-            _buffer = dataTable.GetRowsBuffer<T1, T2>(_featureColumnIndices.Single(), _requiredTargetColumnIndex);
+            _requiredTargetColumnIndex = _targetColumnIndex ?? throw new ArgumentException("Target column is required on data table");
+            _buffer = dataTable.GetRowsBuffer<T1, T2>(_featureColumnIndices.First(), _requiredTargetColumnIndex);
         }
 
         /// <inheritdoc />

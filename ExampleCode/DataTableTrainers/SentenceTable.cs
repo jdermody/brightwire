@@ -82,7 +82,7 @@ namespace ExampleCode.DataTableTrainers
                     var transitions = table.GetTransitions(prevPrev, prev, curr);
                     if (transitions == null)
                         break;
-                    var distribution = context.CreateCategoricalDistribution(transitions.Select(d => d.Probability));
+                    var distribution = context.CreateCategoricalDistribution(transitions.Select(d => (float)d.Probability));
                     var next = Append(transitions[distribution.Sample()].NextState, sb);
 
                     if (SimpleTokeniser.IsEndOfSentence(next.String))

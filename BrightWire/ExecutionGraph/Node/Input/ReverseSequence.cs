@@ -24,7 +24,7 @@ namespace BrightWire.ExecutionGraph.Node.Input
                 var curr = context.BatchSequence;
                 var batch = curr.MiniBatch;
                 var reversed = batch.GetSequenceAtIndex(batch.SequenceCount - curr.SequenceIndex - 1).Input
-                    ?? throw new Exception("Input data was null");
+                    ?? throw new InvalidOperationException("Input data was null");
 
                 //context.AddForward(new ExecutionHistory(this, reversed, context.Source), null);
                 return (this, reversed, null);

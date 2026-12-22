@@ -1,5 +1,6 @@
 ﻿using System.IO;
 using BrightData;
+using BrightData.Types;
 using BrightWire.Models;
 using BrightWire.Models.Bayesian;
 using BrightWire.Models.InstanceBased;
@@ -82,6 +83,8 @@ namespace BrightWire.Helper
             model.Name = reader.ReadString();
             model.Description = reader.ReadString();
             var len = reader.ReadInt32();
+            if (len < 0)
+                throw new InvalidDataException($"Invalid data length: {len}");
             model.Data = reader.ReadBytes(len);
         }
 
@@ -238,6 +241,11 @@ namespace BrightWire.Helper
             model.Classification.WriteTo(writer);
             model.DataColumns.WriteTo(writer);
             model.TargetColumn.WriteTo(writer);
+            var metaData = model.VectorisationMetaData;
+            writer.Write(metaData?.Length ?? 0);
+            if (metaData != null)
+                foreach (var item in metaData)
+                    item.WriteTo(writer);
         }
 
         public static void ReadFrom(BrightDataContext context, BinaryReader reader, KNearestNeighbours model)
@@ -246,21 +254,26 @@ namespace BrightWire.Helper
             model.Classification = reader.ReadStringArray();
             model.DataColumns = reader.ReadStructArray<uint>();
             model.TargetColumn = reader.ReadUInt32();
+
+            // Streams written before vectorisation metadata existed end here, so read the
+            // metadata count defensively - an exhausted stream means a legacy model, which
+            // loads without metadata (classifiers then fall back to reading feature columns
+            // as raw floats). Note a stream truncated exactly at this point would be
+            // misread as legacy rather than raising an error.
+            int count;
+            try {
+                count = reader.ReadInt32();
+            } catch (EndOfStreamException) {
+                model.VectorisationMetaData = null;
+                return;
+            }
+            if (count > 0) {
+                var metaData = new MetaData[count];
+                for (var i = 0; i < count; i++)
+                    metaData[i] = new MetaData(reader);
+                model.VectorisationMetaData = metaData;
+            }
         }
-
-        //public static void WriteTo(MultinomialLogisticRegression model, BinaryWriter writer)
-        //{
-        //    model.Model.WriteTo(writer);
-        //    model.Classification.WriteTo(writer);
-        //    model.FeatureColumn.WriteTo(writer);
-        //}
-
-        //public static void ReadFrom(BrightDataContext context, BinaryReader reader, MultinomialLogisticRegression model)
-        //{
-        //    model.Model = reader.ReadArray<LogisticRegression>(context);
-        //    model.Classification = reader.ReadStringArray();
-        //    model.FeatureColumn = reader.ReadStructArray<uint>();
-        //}
 
         public static void WriteTo(DecisionTree model, BinaryWriter writer)
         {

@@ -132,22 +132,30 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 				}
 			}
 			else if(_statistics != null) {
-                if (_gammaCached?.Segment.IsValid != true || _gammaCached?.RowCount != input.RowCount || _gammaCached?.ColumnCount != input.ColumnCount)
-					_gammaCached = lap.CreateMatrix(input.RowCount, input.ColumnCount, (_, y) => _gamma.Data[y]);
-				if(_betaCached?.Segment.IsValid != true || _betaCached?.RowCount != input.RowCount || _betaCached?.ColumnCount != input.ColumnCount)
-					_betaCached = lap.CreateMatrix(input.RowCount, input.ColumnCount, (_, y) => _beta.Data[y]);
+                if (_gammaCached?.Segment.IsValid != true || _gammaCached?.RowCount != input.RowCount || _gammaCached?.ColumnCount != input.ColumnCount) {
+         _gammaCached?.Dispose();
+         _gammaCached = lap.CreateMatrix(input.RowCount, input.ColumnCount, (_, y) => _gamma.Data[y]);
+        }
+        if(_betaCached?.Segment.IsValid != true || _betaCached?.RowCount != input.RowCount || _betaCached?.ColumnCount != input.ColumnCount) {
+         _betaCached?.Dispose();
+         _betaCached = lap.CreateMatrix(input.RowCount, input.ColumnCount, (_, y) => _beta.Data[y]);
+        }
 				if (_meanCached?.Segment.IsValid != true || _meanCached?.RowCount != input.RowCount || _meanCached?.ColumnCount != input.ColumnCount) {
 					var mean = _statistics.Mean;
+					_meanCached?.Dispose();
 					_meanCached = lap.CreateMatrixFromRows(Enumerable.Repeat(mean, (int)input.RowCount).ToArray());
 				}
 				if (_stdDevCached?.Segment.IsValid != true || _stdDevCached?.RowCount != input.RowCount || _stdDevCached?.ColumnCount != input.ColumnCount) {
                     using var variance = _statistics.GetSampleVariance();
                     using var stdDev = variance.Sqrt();
+                    _stdDevCached?.Dispose();
                     _stdDevCached = lap.CreateMatrixFromRows(Enumerable.Repeat(stdDev, (int)input.RowCount).ToArray());
                 }
 				
-				input.SubtractInPlace(_meanCached);
-                using var xHat = input.PointwiseDivide(_stdDevCached);
+				// compute into a new matrix so the shared input signal is not mutated in place
+				// (the training path allocates via SubtractGate); A13
+				using var centered = input.Subtract(_meanCached);
+				           using var xHat = centered.PointwiseDivide(_stdDevCached);
                 var output = xHat.PointwiseMultiply(_gammaCached);
                 output.AddInPlace(_betaCached);
                 ret = (this, signal.ReplaceWith(output), null);
@@ -186,6 +194,17 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 			var m2 = context.LoadReadOnlyVectorAndThenGetArrayFrom(reader);
 
 			Create(factory, inputSize, gamma, beta, mean, m2, count);
+		}
+
+		protected override void DisposeInternal(bool isDisposing)
+		{
+			if (isDisposing) {
+				_gammaCached?.Dispose();
+				_betaCached?.Dispose();
+				_meanCached?.Dispose();
+				_stdDevCached?.Dispose();
+				_statistics?.Dispose();
+			}
 		}
 	}
 }

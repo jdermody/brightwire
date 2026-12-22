@@ -22,6 +22,15 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
+        public void ToXml()
+        {
+            // regression - the xml writer must be flushed before the string builder is read,
+            // otherwise the buffered xml is lost and an empty string is returned
+            var xml = IndexList.Create(1, 2, 3).ToXml();
+            xml.Should().Be("<index-list>1|2|3</index-list>");
+        }
+
+        [Fact]
         public void Inequality()
         {
             var first = IndexList.Create(1, 2, 3);

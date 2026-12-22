@@ -169,6 +169,10 @@ namespace BrightWire.Models
         public void VisitNodes<T>(T param, Action<T, Node, uint> onEnter, Action<T, Node> onLeave)
         {
             var nodes = OtherNodes.ToDictionary(n => n.Id);
+            // wires may target the input node (eg a cycle back into it) - resolve that id to
+            // the same instance the traversal started from, or the lookup would throw and
+            // reference based cycle detection in Visit would miss it
+            nodes[InputNode.Id] = InputNode;
             var wires = Wires.ToLookup(w => w.FromId);
             var visited = new HashSet<Node>();
             Visit(param, InputNode, 0,visited, nodes, wires, onEnter, onLeave);

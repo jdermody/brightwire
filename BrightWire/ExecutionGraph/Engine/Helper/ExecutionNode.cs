@@ -23,7 +23,7 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
         {
 #if DEBUG
             if (_history?.Data.HasValue == true)
-                throw new Exception("History was repeated");
+                throw new InvalidOperationException("History was repeated");
 #endif
 
             _history = history;

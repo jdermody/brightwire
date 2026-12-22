@@ -6,7 +6,7 @@ namespace BrightWire.Descriptor
     /// <summary>
     /// Creates an AdaGrad gradient descent optimisation
     /// </summary>
-    internal class AdaGradDescriptor : ICreateTemplateBasedGradientDescent
+    internal sealed class AdaGradDescriptor : ICreateTemplateBasedGradientDescent
     {
         public IGradientDescentOptimisation Create(IGradientDescentOptimisation prev, IMatrix<float> template, IPropertySet propertySet)
         {

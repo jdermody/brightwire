@@ -18,6 +18,7 @@ namespace BrightWire.ExecutionGraph.GradientDescent
             _cache.AddInPlace(deltaSquared, _decayRate, 1 - _decayRate);
 
             using var cachedSqrt = _cache.Sqrt();
+            cachedSqrt.AddInPlace(Epsilon);
             using var delta2 = delta.PointwiseDivide(cachedSqrt);
             _updater.Update(source, delta2, context);
         }

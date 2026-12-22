@@ -74,6 +74,16 @@ namespace BrightWire.ExecutionGraph.Node.Gate
             if (data.Count != 2)
                 throw new ArgumentException("Expected two incoming channels", nameof(data));
 
+            // at the start of a fresh sequence, clear any per-run state left behind by an
+            // interrupted previous run (cancellation/exception) so it cannot cause duplicate-key
+            // errors or cross-run context contamination.
+            if (context.BatchSequence.Type == MiniBatchSequenceType.SequenceStart) {
+                _input.Clear();
+                _reverseInput.Clear();
+                _reverseBackpropagation.Clear();
+                _contextTable.Clear();
+            }
+
             var forward = data[0];
             var backward = data[^1];
             if (forward.Data == null || backward.Data == null)

@@ -18,7 +18,7 @@ namespace BrightWire.ExecutionGraph.Node.Input
         {
             if (_index == 0) {
                 var input = context.BatchSequence.Input
-                    ?? throw new Exception("Input data was null");
+                    ?? throw new InvalidOperationException("Input data was null");
 
                 return (this, input, null);
             }

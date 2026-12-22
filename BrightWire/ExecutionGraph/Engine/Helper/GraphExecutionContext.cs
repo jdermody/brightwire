@@ -110,7 +110,8 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
                     // otherwise take the hidden state of the last encoder
                     if (prev?.GraphContext != null) {
                         var previousState = prev.GraphContext.GetData("hidden-forward");
-                        state = previousState.Last().Data;
+                        state = previousState.LastOrDefault().Data
+                            ?? throw new KeyNotFoundException("No 'hidden-forward' data was stored by the encoder for the previous sequence; cannot continue the additional mini-batch.");
                     }
 
                     // otherwise take the context
@@ -139,9 +140,12 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
         /// <exception cref="Exception"></exception>
         public IMatrix<float> GetMemory(string index)
         {
-            if (_memory.TryGetValue(index, out var output))
-                return output;
-            throw new Exception($"Memory not found: {index}");
+            // hand back a freshly created, scope-tracked copy of the stored (graph-owned) state.
+            // The step owns this copy and it is released when the step's scope pops, so the stored
+            // state is never mutated or freed prematurely, and repeated reads are safe.
+            if (_memory.TryGetValue(index, out var stored))
+                return stored.Clone();
+            throw new KeyNotFoundException($"Memory not found: {index}");
         }
 
         /// <summary>
@@ -156,17 +160,30 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
         }
 
         /// <summary>
+        /// Removes any operations that are still queued (e.g. after a cancelled epoch) so they are not
+        /// reprocessed by a later run (D6).
+        /// </summary>
+        public void ClearPendingOperations() => _operationList.Clear();
+
+        /// <summary>
         /// Sets a named memory slot
         /// </summary>
         /// <param name="index"></param>
         /// <param name="memory"></param>
         public void SetMemory(string index, IMatrix<float>? memory)
         {
-            if (memory == null) {
+            // ownership model: the persistent (recurrent) state is stored as a graph-owned copy that is
+            // detached from scope tracking so it survives the per-step scope pop; the caller's matrix is
+            // left to its own scope (it may still be referenced live, e.g. inside a backprop closure).
+            if (memory is null) {
                 if (_memory.TryRemove(index, out var temp))
                     temp.Dispose();
             } else {
-                _memory[index] = memory;
+                var previous = _memory.TryGetValue(index, out var existing) ? existing : null;
+                var stored = memory.Clone();
+                LinearAlgebraProvider.DetachFromScope(stored);
+                previous?.Dispose();
+                _memory[index] = stored;
             }
         }
     }

@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using BrightData.Types;
 
@@ -42,11 +43,13 @@ namespace BrightData.Buffer.Vectorisation
 
         public override void ReadFrom(MetaData metaData)
         {
-            uint index = 0;
+            var len = Consts.CategoryPrefix.Length;
             foreach (var key in metaData.GetStringsWithPrefix(Consts.CategoryPrefix))
             {
-                var item = key[Consts.CategoryPrefix.Length..];
-                _table.Add(item, index++);
+                // keys follow the Category:{index} convention (see DictionaryValues) with
+                // WriteTo persisting the category name as the value
+                var index = Int32.Parse(key[len..], CultureInfo.InvariantCulture);
+                _table[metaData.Get(key) as string ?? key[len..]] = (uint)index;
             }
         }
     }

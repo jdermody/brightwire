@@ -82,7 +82,8 @@ namespace BrightWire.UnitTests
 			var expectedOutput = _cpu.CreateMatrix(Size, Size, (i, j) => (float)Math.Sqrt(forwardInput[i, j]));
 
 			var backwardInput = _cpu.CreateMatrix(Size, Size, DefaultInit);
-			var expectedBpOutput = _cpu.CreateMatrix(Size, Size, (i, j) => 0.5f * expectedOutput[i, j] * backwardInput[i, j]);
+			// B1: corrected derivative d/dx sqrt(x) = 0.5/sqrt(x) = 0.5/output (was 0.5*output)
+			var expectedBpOutput = _cpu.CreateMatrix(Size, Size, (i, j) => 0.5f * backwardInput[i, j] / expectedOutput[i, j]);
 
 			TestNode(_factory.GraphOperation.SquareRootOf(), forwardInput, expectedOutput, backwardInput, expectedBpOutput);
 		}

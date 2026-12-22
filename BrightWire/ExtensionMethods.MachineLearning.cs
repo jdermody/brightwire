@@ -26,10 +26,15 @@ namespace BrightWire
         /// <param name="lap">Linear algebra provider</param>
         /// <param name="fixedSize">The vector size to reduce from</param>
         /// <param name="reducedSize">The vector size to reduce to</param>
-        /// <param name="s"></param>
-        public static IRandomProjection CreateRandomProjection(this LinearAlgebraProvider<float> lap, uint fixedSize, uint reducedSize, int s = 3)
+        /// <param name="sparsity">The sparsity of the projection matrix: entries are sampled from {-1, 0, +1} with probabilities
+        /// [1/(2s), 1 - 1/s, 1/(2s)], so larger values produce sparser matrices (must be at least 1)</param>
+        /// <returns></returns>
+        /// <exception cref="ArgumentOutOfRangeException">Thrown if the sparsity is less than 1</exception>
+        public static IRandomProjection CreateRandomProjection(this LinearAlgebraProvider<float> lap, uint fixedSize, uint reducedSize, int sparsity = 3)
         {
-            return new RandomProjection(lap, fixedSize, reducedSize, s);
+            if (sparsity < 1)
+                throw new ArgumentOutOfRangeException(nameof(sparsity), sparsity, "Sparsity must be at least 1");
+            return new RandomProjection(lap, fixedSize, reducedSize, sparsity);
         }
 
         /// <summary>
@@ -122,21 +127,39 @@ namespace BrightWire
             return trainer.Train();
         }
 
-		/// <summary>
-		/// Multinomial naive bayes preserves the count of each feature within the model. Useful for long documents.
-		/// </summary>
-		/// <param name="table">The training data table that must have an index-list based column to classify against</param>
-		/// <returns></returns>
-	    public static async Task<MultinomialNaiveBayes> TrainMultinomialNaiveBayes(this IDataTable table)
-		{
+        /// <summary>
+        /// Finds the target column and the single index list column of features for naive bayes training
+        /// </summary>
+        static (uint TargetColumnIndex, uint IndexListColumnIndex) GetNaiveBayesColumnsOrThrow(this IDataTable table)
+        {
             var targetColumnIndex = table.GetTargetColumnOrThrow();
-            var indexListColumn = table.ColumnTypes
+            var indexListColumns = table.ColumnTypes
                 .Select((c, i) => (ColumnType: c, Index: (uint)i))
-                .Single(c => c.ColumnType == BrightDataType.IndexList);
-            if (indexListColumn.Index == targetColumnIndex)
-                throw new ArgumentException("No index list column of features");
+                .Where(c => c.ColumnType == BrightDataType.IndexList)
+                .Select(c => c.Index)
+                .ToArray();
 
-            var data = await table.MapRows(row => new IndexListWithLabel<string>(row.Get<string>(targetColumnIndex), row.Get<IndexList>(indexListColumn.Index)));
+            if (indexListColumns.Length == 0)
+                throw new ArgumentException("No index list column was found on the table - naive bayes training requires one column of type IndexList", nameof(table));
+            if (indexListColumns.Length > 1)
+                throw new ArgumentException($"Multiple index list columns were found on the table (indices {string.Join(", ", indexListColumns)}) - naive bayes training requires exactly one", nameof(table));
+
+            var indexListColumnIndex = indexListColumns[0];
+            if (indexListColumnIndex == targetColumnIndex)
+                throw new ArgumentException("The target column is also the index list column - no index list column of features remains", nameof(table));
+
+            return (targetColumnIndex, indexListColumnIndex);
+        }
+
+        /// <summary>
+        /// Multinomial naive bayes preserves the count of each feature within the model. Useful for long documents.
+        /// </summary>
+        /// <param name="table">The training data table that must have an index-list based column to classify against</param>
+        /// <returns></returns>
+        public static async Task<MultinomialNaiveBayes> TrainMultinomialNaiveBayes(this IDataTable table)
+        {
+            var (targetColumnIndex, indexListColumnIndex) = table.GetNaiveBayesColumnsOrThrow();
+            var data = await table.MapRows(row => new IndexListWithLabel<string>(row.Get<string>(targetColumnIndex), row.Get<IndexList>(indexListColumnIndex)));
             return data.TrainMultinomialNaiveBayes();
         }
 
@@ -153,19 +176,15 @@ namespace BrightWire
             return trainer.Train();
         }
 
-	    /// <summary>
-	    /// Bernoulli naive bayes treats each feature as either 1 or 0 - all feature counts are discarded. Useful for short documents.
-	    /// </summary>
-	    /// <param name="table">The training data table that must have an index-list based column</param>
-	    /// <returns>A model that can be used for classification</returns>
-	    public static async Task<BernoulliNaiveBayes> TrainBernoulliNaiveBayes(this IDataTable table)
-	    {
-            var targetColumnIndex = table.GetTargetColumnOrThrow();
-            var indexListColumn = table.ColumnTypes
-                .Select((c, i) => (ColumnType: c, Index: (uint)i))
-                .Single(c => c.ColumnType == BrightDataType.IndexList);
-
-            var data = await table.MapRows(row => new IndexListWithLabel<string>(row.Get<string>(targetColumnIndex), row.Get<IndexList>(indexListColumn.Index)));
+        /// <summary>
+        /// Bernoulli naive bayes treats each feature as either 1 or 0 - all feature counts are discarded. Useful for short documents.
+        /// </summary>
+        /// <param name="table">The training data table that must have an index-list based column</param>
+        /// <returns>A model that can be used for classification</returns>
+        public static async Task<BernoulliNaiveBayes> TrainBernoulliNaiveBayes(this IDataTable table)
+        {
+            var (targetColumnIndex, indexListColumnIndex) = table.GetNaiveBayesColumnsOrThrow();
+            var data = await table.MapRows(row => new IndexListWithLabel<string>(row.Get<string>(targetColumnIndex), row.Get<IndexList>(indexListColumnIndex)));
             return data.TrainBernoulliNaiveBayes();
         }
 
@@ -180,13 +199,19 @@ namespace BrightWire
         }
 
         /// <summary>
-        /// Finds the classification with the highest weight
+        /// Finds the classification with the highest weight (the first classification wins ties)
         /// </summary>
         /// <param name="classifications">List of weighted classifications</param>
         /// <returns></returns>
+        /// <exception cref="InvalidOperationException">Thrown if no classifications were provided</exception>
         public static string GetBestClassification(this IEnumerable<(string Label, float Weight)> classifications)
         {
-            return classifications.MaxBy(c => c.Weight).Label;
+            var best = default((string Label, float Weight)?);
+            foreach (var classification in classifications) {
+                if (best is null || classification.Weight > best.Value.Weight)
+                    best = classification;
+            }
+            return best?.Label ?? throw new InvalidOperationException("No classifications were provided");
         }
 
         /// <summary>

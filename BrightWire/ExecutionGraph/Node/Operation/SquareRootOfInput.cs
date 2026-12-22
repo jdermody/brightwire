@@ -16,9 +16,11 @@ namespace BrightWire.ExecutionGraph.Node.Operation
             protected override IGraphData Backpropagate(IGraphData errorSignal, IGraphContext context)
             {
                 var es = errorSignal.GetMatrix();
-                using var oneHalf = context.GetLinearAlgebraProvider().CreateMatrix(es.RowCount, es.ColumnCount, (i, j) => 0.5f);
-                using var delta = oneHalf.PointwiseMultiply(output);
-                return errorSignal.ReplaceWith(delta.PointwiseMultiply(es));
+                // d/dx sqrt(x) = 0.5/sqrt(x) = 0.5/output (NOT 0.5*output). Where the output is zero
+                // (i.e. x == 0) the derivative is unbounded, so we use the subgradient 0
+                var lap = context.GetLinearAlgebraProvider();
+                using var grad = lap.CreateMatrix(es.RowCount, es.ColumnCount, (i, j) => output[i, j] == 0f ? 0f : 0.5f / output[i, j]);
+                return errorSignal.ReplaceWith(grad.PointwiseMultiply(es));
             }
         }
 

@@ -21,7 +21,7 @@ namespace BrightWire.ExecutionGraph.Action
         {
             context.Data = input;
             if (context.LearningContext != null) {
-                var target = context.BatchSequence.Target ?? throw new Exception("Did not find a single target in the batch sequence");
+                var target = context.BatchSequence.Target ?? throw new InvalidOperationException("Did not find a single target in the batch sequence");
                 var errorSignal = context.LearningContext.ErrorMetric.CalculateErrorSignal(input.GetMatrix(), target.GetMatrix());
                 context.Backpropagate(input.ReplaceWith(errorSignal));
             }

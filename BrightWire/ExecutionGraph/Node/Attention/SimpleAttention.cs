@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -95,13 +96,13 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 }
 
                 if (decoderHiddenState == null)
-                    throw new Exception("Not able to find the decoder hidden state");
+                    throw new KeyNotFoundException("Not able to find the decoder hidden state");
                 if (decoderHiddenState.ColumnCount != _decoderSize)
-                    throw new Exception($"Expected decoder size to be {_decoderSize} but found {decoderHiddenState.ColumnCount}");
+                    throw new ArgumentException($"Expected decoder size to be {_decoderSize} but found {decoderHiddenState.ColumnCount}");
             }
 
             // find each encoder hidden state and sequence input
-            var previousBatch = context.BatchSequence.MiniBatch.PreviousMiniBatch ?? throw new Exception("No previous mini batch");
+            var previousBatch = context.BatchSequence.MiniBatch.PreviousMiniBatch ?? throw new InvalidOperationException("No previous mini batch");
             Debug.Assert(batchSize == previousBatch.BatchSize);
             IMatrix<float>[]? encoderStates = null;
             var inputs = new IMatrix<float>[previousBatch.SequenceCount];
@@ -111,16 +112,16 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                     if (i == 0)
                         encoderStates = new IMatrix<float>[len];
                     var encoderState = sequence.GraphContext!.GetData("hidden-forward").Single(d => d.Name == _encoderName).Data.GetMatrix()
-                        ?? throw new Exception("Not able to find the encoder hidden state");
+                        ?? throw new KeyNotFoundException("Not able to find the encoder hidden state");
                     if (encoderState.ColumnCount != _encoderSize)
-                        throw new Exception($"Expected encoder size to be {_encoderSize} but found {encoderState.ColumnCount}");
+                        throw new ArgumentException($"Expected encoder size to be {_encoderSize} but found {encoderState.ColumnCount}");
                     encoderStates![i] = encoderState;
                 }
 
                 var input = sequence.Input?.GetMatrix()
-                    ?? throw new Exception("Not able to find the input matrix");
+                    ?? throw new KeyNotFoundException("Not able to find the input matrix");
                 if (input.ColumnCount != _inputSize)
-                    throw new Exception($"Expected input size to be {_inputSize} but found {input.ColumnCount}");
+                    throw new ArgumentException($"Expected input size to be {_inputSize} but found {input.ColumnCount}");
                 inputs[i] = input;
             }
 
@@ -140,11 +141,14 @@ namespace BrightWire.ExecutionGraph.Node.Attention
 
             // find the per batch softmax
             using var output = inputMatrix.TransposeAndMultiply(_attention);
+            // column-major reshape of the seq-major/batch-minor score vector -> rows are batch, columns are sequence
             using var output2 = output.Reshape(batchSize, previousBatch.SequenceCount);
             var softmax = output2.SoftmaxPerRow();
 
             // construct the final attention output by multiplying attention weights
-            using var weightMatrix = _lap.CreateMatrix(inputMatrix.RowCount, inputMatrix.ColumnCount, (i, _) => softmax[i / sequenceSize][i % sequenceSize]);
+            // input row i is (sequenceIndex = i / batchSize, batchIndex = i % batchSize), and softmax
+            // is indexed [batch][sequence] - match that exactly or weights are applied to the wrong pairs
+            using var weightMatrix = _lap.CreateMatrix(inputMatrix.RowCount, inputMatrix.ColumnCount, (i, _) => softmax[i % batchSize][i / batchSize]);
             using var outputMatrix = inputMatrix.PointwiseMultiply(weightMatrix);
             using var outputTensor = outputMatrix.Reshape(null, batchSize, _blockSize);
             using var combined = outputTensor.AddAllMatrices();
@@ -159,6 +163,14 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         public override void ApplyError(NodeErrorType type, ITensor<float> delta, ILearningContext context)
         {
             _updater.Update(_attention, (IMatrix<float>)delta, context);
+        }
+
+        protected override void DisposeInternal(bool isDisposing)
+        {
+            if (isDisposing) {
+                _attention?.Dispose();
+                _updater?.Dispose();
+            }
         }
 
         protected override (string Description, byte[] Data) GetInfo()

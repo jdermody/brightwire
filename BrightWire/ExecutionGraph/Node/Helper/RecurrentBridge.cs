@@ -1,4 +1,5 @@
-﻿using System;
+using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BrightData.Helper;
@@ -36,7 +37,7 @@ namespace BrightWire.ExecutionGraph.Node.Helper
             if (FindByName(_toName) is IHaveMemoryNode node)
                 memoryFeeder = (MemoryFeeder)node.Memory;
             else
-                throw new Exception($"{_fromName} was not found or does not have a memory node");
+                throw new KeyNotFoundException($"{_fromName} was not found or does not have a memory node");
 
             context.ExecutionContext.SetMemory(memoryFeeder.Id, hiddenForward.Data.GetMatrix());
             memoryFeeder.LoadNextFromMemory = true;

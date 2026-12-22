@@ -218,10 +218,14 @@ namespace BrightWire.ExecutionGraph.Node
         public NodeBase? FindByName(string name)
         {
             var context = new Stack<NodeBase>();
+            var visited = new HashSet<NodeBase>();
             context.Push(this);
 
             while(context.Any()) {
                 var curr = context.Pop();
+                // skip nodes we have already expanded (prevents infinite loops on cyclic wires)
+                if (!visited.Add(curr))
+                    continue;
                 if (curr.Name == name)
                     return curr;
 
@@ -239,10 +243,14 @@ namespace BrightWire.ExecutionGraph.Node
         public NodeBase? FindById(string id)
         {
             var context = new Stack<NodeBase>();
+            var visited = new HashSet<NodeBase>();
             context.Push(this);
 
             while (context.Any()) {
                 var curr = context.Pop();
+                // skip nodes we have already expanded (prevents infinite loops on cyclic wires)
+                if (!visited.Add(curr))
+                    continue;
                 if (curr.Id == id)
                     return curr;
 

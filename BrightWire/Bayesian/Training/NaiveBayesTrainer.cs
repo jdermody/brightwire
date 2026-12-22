@@ -18,6 +18,7 @@ namespace BrightWire.Bayesian.Training
         class FrequencyAnalysis
         {
             readonly Dictionary<uint, IDataAnalyser> _column = new();
+            readonly Dictionary<uint, Dictionary<string, ulong>> _categoryCounts = new();
 
             public FrequencyAnalysis(IDataTable table, uint ignoreColumnIndex)
             {
@@ -29,11 +30,11 @@ namespace BrightWire.Bayesian.Training
                     if (index != ignoreColumnIndex) {
                         var columnClass = ColumnTypeClassifier.GetClass(columnTypes[i], metaData[i]);
                         if ((columnClass & ColumnClass.Categorical) != 0)
-                            _column.Add(index, StaticAnalysers.CreateFrequencyAnalyser<string>());
+                            _categoryCounts.Add(index, new Dictionary<string, ulong>());
                         else if((columnClass & ColumnClass.Numeric) != 0)
                             _column.Add(index, StaticAnalysers.CreateNumericAnalyser());
                         else
-                            throw new NotImplementedException();
+                            throw new NotSupportedException($"Column {index} of type {columnTypes[i]} is neither categorical nor numeric and cannot be used by the naive bayes trainer");
                     }
                     ++index;
                 }
@@ -41,12 +42,35 @@ namespace BrightWire.Bayesian.Training
 
             public void Process(GenericTableRow row)
             {
-                foreach (var (key, value) in _column)
-                    value.AddObject(row[key]);
+                foreach (var (key, value) in _column) {
+                    var obj = row[key];
+                    if (obj != null)
+                        value.AddObject(obj);
+                }
+                foreach (var (key, counts) in _categoryCounts) {
+                    var category = row[key]?.ToString();
+                    if (category != null)
+                        counts[category] = counts.TryGetValue(category, out var existing) ? existing + 1 : 1UL;
+                }
                 ++Total;
             }
 
             public IEnumerable<KeyValuePair<uint, IDataAnalyser>> Columns => _column;
+
+            public IReadOnlyDictionary<uint, Dictionary<string, ulong>> CategoryCounts => _categoryCounts;
+
+            /// <summary>
+            /// Gets the variance of a numeric column, falling back to the population variance when there are not enough samples
+            /// </summary>
+            public double? GetColumnVariance(uint columnIndex)
+            {
+                if (!_column.TryGetValue(columnIndex, out var analyser))
+                    return null;
+                var metaData = new MetaData();
+                analyser.WriteTo(metaData);
+                var analysis = metaData.GetNumericAnalysis();
+                return analysis.SampleVariance ?? analysis.PopulationVariance;
+            }
 
             public ulong Total { get; private set; } = 0;
         }
@@ -58,14 +82,36 @@ namespace BrightWire.Bayesian.Training
 
             // analyse each row by its classification
             var rowsByClassification = new Dictionary<string, FrequencyAnalysis>();
+            // a global analysis provides a pooled variance fallback for classes that have too few samples of their own
+            FrequencyAnalysis? globalAnalysis = null;
             ulong rowCount = 0;
             await foreach(var row in table.EnumerateRows()) {
-                var target = row[targetColumn].ToString();
-                if (target != null) {
-                    if (!rowsByClassification.TryGetValue(target, out var analysis))
-                        rowsByClassification.Add(target, analysis = new FrequencyAnalysis(table, targetColumn));
-                    analysis.Process(row);
-                    ++rowCount;
+                var targetValue = row[targetColumn];
+                if (targetValue == null)
+                    continue;
+                var target = targetValue.ToString();
+                if (target == null)
+                    continue;
+                globalAnalysis ??= new FrequencyAnalysis(table, targetColumn);
+                if (!rowsByClassification.TryGetValue(target, out var analysis))
+                    rowsByClassification.Add(target, analysis = new FrequencyAnalysis(table, targetColumn));
+                analysis.Process(row);
+                globalAnalysis.Process(row);
+                ++rowCount;
+            }
+
+            if (globalAnalysis == null)
+                return new NaiveBayes();
+
+            // build the global vocabulary of categories for each categorical column,
+            // so that every category seen in any class is represented in every class summary
+            var categoryVocabulary = new Dictionary<uint, HashSet<string>>();
+            foreach (var frequency in rowsByClassification.Values) {
+                foreach (var (columnIndex, counts) in frequency.CategoryCounts) {
+                    if (!categoryVocabulary.TryGetValue(columnIndex, out var vocabulary))
+                        categoryVocabulary.Add(columnIndex, vocabulary = []);
+                    foreach (var category in counts.Keys)
+                        vocabulary.Add(category);
                 }
             }
 
@@ -73,12 +119,16 @@ namespace BrightWire.Bayesian.Training
             var classList = new List<NaiveBayes.ClassSummary>();
             foreach (var (classLabel, frequency) in rowsByClassification) {
                 var columnList = new List<NaiveBayes.Column>();
+
+                // numeric columns are modelled with a Gaussian distribution
                 foreach (var (key, dataAnalyser) in frequency.Columns) {
                     var metaData = new MetaData();
                     dataAnalyser.WriteTo(metaData);
                     if (metaData.IsNumeric()) {
                         var analysis = metaData.GetNumericAnalysis();
-                        var variance = analysis.SampleVariance;
+                        // fall back to the pooled variance when the class has too few samples of its own,
+                        // so that all classes share the same set of columns and remain comparable
+                        var variance = analysis.SampleVariance ?? globalAnalysis.GetColumnVariance(key);
                         if (variance != null) {
                             var mean = analysis.Mean;
                             columnList.Add(new NaiveBayes.Column {
@@ -89,27 +139,32 @@ namespace BrightWire.Bayesian.Training
                             });
                         }
                     }
-                    else {
-                        var analysis = metaData.GetFrequencyAnalysis();
-                        var total = (double) analysis.Total;
-                        if (total > 0) {
-                            var list = new List<NaiveBayes.CategoricalProbability>();
-                            foreach (var (label, value) in analysis.Frequency) {
-                                var categoryProbability = value / total;
-                                list.Add(new NaiveBayes.CategoricalProbability {
-                                    Category = label,
-                                    LogProbability = Math.Log(categoryProbability),
-                                    Probability = categoryProbability
-                                });
-                            }
+                }
 
-                            columnList.Add(new NaiveBayes.Column {
-                                Type = NaiveBayes.ColumnType.Categorical,
-                                ColumnIndex = key,
-                                Probability = list.ToArray()
-                            });
-                        }
+                // categorical columns use Laplace smoothed probabilities over the global vocabulary
+                foreach (var (columnIndex, counts) in frequency.CategoryCounts) {
+                    if (!categoryVocabulary.TryGetValue(columnIndex, out var vocabulary) || vocabulary.Count == 0)
+                        continue;
+                    var total = 0.0;
+                    foreach (var count in counts.Values)
+                        total += count;
+                    var denominator = total + vocabulary.Count;
+                    var list = new List<NaiveBayes.CategoricalProbability>(vocabulary.Count);
+                    foreach (var category in vocabulary) {
+                        counts.TryGetValue(category, out var count);
+                        var categoryProbability = (count + 1) / denominator;
+                        list.Add(new NaiveBayes.CategoricalProbability {
+                            Category = category,
+                            LogProbability = Math.Log(categoryProbability),
+                            Probability = categoryProbability
+                        });
                     }
+
+                    columnList.Add(new NaiveBayes.Column {
+                        Type = NaiveBayes.ColumnType.Categorical,
+                        ColumnIndex = columnIndex,
+                        Probability = list.ToArray()
+                    });
                 }
 
                 var probability = (double)frequency.Total / rowCount;

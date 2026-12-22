@@ -67,10 +67,10 @@ namespace BrightWire.ExecutionGraph.Node.Layer
                 decoderHiddenState = previousContext?.GetData("hidden-forward").Single(d => d.Name == _decoderName).Data.GetMatrix();
             }
             if (decoderHiddenState == null)
-                throw new Exception("Not able to find the decoder hidden state");
-
+                throw new KeyNotFoundException("Not able to find the decoder hidden state");
+ 
             // attend to each encoder hidden state
-            var previous = context.BatchSequence.MiniBatch.PreviousMiniBatch ?? throw new Exception("No previous mini batch");
+            var previous = context.BatchSequence.MiniBatch.PreviousMiniBatch ?? throw new InvalidOperationException("No previous mini batch");
 
             IMatrix<float>? weights = null;
             var encoderStates = new List<IMatrix<float>>();

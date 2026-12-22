@@ -67,6 +67,22 @@ namespace BrightWire
         }
 
         /// <summary>
+        /// Vectorises the rows in the data table, collecting the feature vectors and their labels into parallel arrays
+        /// </summary>
+        /// <param name="dataTable"></param>
+        /// <returns></returns>
+        static (IReadOnlyVector<float>[] Vectors, string?[] Labels) GetVectorisedRows(this IDataTable dataTable)
+        {
+            var vectors = new List<IReadOnlyVector<float>>();
+            var labels = new List<string?>();
+            foreach (var (vector, _, label) in dataTable.GetRowsAsLabeledFeatures(true)) {
+                vectors.Add(vector.ToReadOnlyVector());
+                labels.Add(label);
+            }
+            return (vectors.ToArray(), labels.ToArray());
+        }
+
+        /// <summary>
         /// Clusters the rows in the data table using hierarchical clustering
         /// </summary>
         /// <param name="dataTable"></param>
@@ -74,12 +90,7 @@ namespace BrightWire
         /// <returns></returns>
         public static IEnumerable<(uint RowIndex, string? Label)[]> HierarchicalCluster(this IDataTable dataTable, uint k)
         {
-            var vectors = new IReadOnlyVector<float>[dataTable.RowCount];
-            var labels = new string?[dataTable.RowCount];
-            foreach (var (vector, rowIndex, label) in dataTable.GetRowsAsLabeledFeatures(true)) {
-                vectors[rowIndex] = vector.ToReadOnlyVector();
-                labels[rowIndex] = label;
-            }
+            var (vectors, labels) = dataTable.GetVectorisedRows();
             return vectors.HierarchicalCluster(k)
                 .Select(c => c.Select(v => (v, labels[v])).ToArray());
         }
@@ -94,15 +105,9 @@ namespace BrightWire
         /// <returns></returns>
         public static IEnumerable<(uint RowIndex, string? Label)[]> KMeans(this IDataTable dataTable, uint k, uint maxIterations = 1000, DistanceMetric distanceMetric = DistanceMetric.Euclidean)
         {
-            var vectors = new IReadOnlyVector<float>[dataTable.RowCount];
-            var labels = new string?[dataTable.RowCount];
-            foreach (var (vector, rowIndex, label) in dataTable.GetRowsAsLabeledFeatures(true)) {
-                vectors[rowIndex] = vector.ToReadOnlyVector();
-                labels[rowIndex] = label;
-            }
-            var clusters = vectors.KMeansCluster(dataTable.Context, k, maxIterations, distanceMetric);
-            var ret = clusters.Select(c => c.Select(v => (v, labels[v])).ToArray());
-            return ret;
+            var (vectors, labels) = dataTable.GetVectorisedRows();
+            return vectors.KMeansCluster(dataTable.Context, k, maxIterations, distanceMetric)
+                .Select(c => c.Select(v => (v, labels[v])).ToArray());
         }
 
         /// <summary>
@@ -114,23 +119,19 @@ namespace BrightWire
         /// <returns></returns>
         public static IEnumerable<(uint RowIndex, string? Label)[]> NonNegativeMatrixFactorisation(this IDataTable dataTable, uint k, uint maxIterations = 1000)
         {
+            var (vectors, labels) = dataTable.GetVectorisedRows();
             var lap = dataTable.Context.LinearAlgebraProvider;
-            var vectors = new IReadOnlyVector<float>[dataTable.RowCount];
-            var labels = new string?[dataTable.RowCount];
-            foreach (var (vector, rowIndex, label) in dataTable.GetRowsAsLabeledFeatures(true)) {
-                vectors[rowIndex] = vector.ToReadOnlyVector();
-                labels[rowIndex] = label;
-            }
             return vectors.Nnmf(lap, k, maxIterations)
                 .Select(c => c.Select(v => (v, labels[v])).ToArray());
         }
 
         /// <summary>
-        /// Returns the output size (throw exception if not set)
+        /// Returns the output size (throws if not set)
         /// </summary>
         /// <param name="dataSource"></param>
         /// <returns></returns>
-        public static uint GetOutputSizeOrThrow(this IDataSource? dataSource) => dataSource?.OutputSize ?? throw new Exception("Output size not defined");
+        /// <exception cref="InvalidOperationException">Thrown if the data source is null or does not define an output size</exception>
+        public static uint GetOutputSizeOrThrow(this IDataSource? dataSource) => dataSource?.OutputSize ?? throw new InvalidOperationException("Output size not defined");
 
         /// <summary>
         /// Creates a graph factory
@@ -155,13 +156,20 @@ namespace BrightWire
         /// <param name="windowSize">The number of rows in each matrix</param>
         /// <param name="columnIndices">Column indices to select</param>
         /// <returns></returns>
+        /// <exception cref="ArgumentException">Thrown if the window size is zero or is not less than the number of rows in the table</exception>
         public static async Task<IDataTable> CreateSequentialWindow(this IDataTable dataTable, uint windowSize, params uint[] columnIndices)
         {
+            if (windowSize == 0)
+                throw new ArgumentException("Window size must be greater than zero", nameof(windowSize));
+            if (windowSize >= dataTable.RowCount)
+                throw new ArgumentException($"Window size ({windowSize}) must be less than the number of rows in the table ({dataTable.RowCount})", nameof(windowSize));
+
             var builder = dataTable.Context.CreateTableBuilder();
             var hasAddedColumns = false;
             var context = dataTable.Context;
             var rows = await dataTable.GetRows();
-            for (uint i = 0; i < dataTable.RowCount - windowSize - 1; i++) {
+            // Each window starts at row i and targets row i + windowSize, so the final valid window starts at RowCount - windowSize
+            for (uint i = 0; i < dataTable.RowCount - windowSize; i++) {
                 var past = context.CreateReadOnlyMatrixFromRows(windowSize.AsRange(i).Select(j => rows[j])
                     .Select(r => context.CreateReadOnlyVector(r.GetMany<float>(columnIndices)))
                     .ToArray()

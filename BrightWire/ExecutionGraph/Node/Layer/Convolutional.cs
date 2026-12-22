@@ -94,6 +94,8 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 		{
 			_filter.Dispose();
 			_bias.Dispose();
+			if (isDisposing)
+				_updater?.Dispose();
 		}
 
         public override void ApplyError(NodeErrorType type, ITensor<float> delta, ILearningContext context)
@@ -112,8 +114,12 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
             var inputWidth = tensor.ColumnCount;
             var inputHeight = tensor.RowCount;
-            var newWidth = ((inputWidth - _filterWidth + (2 * _padding)) / _xStride) + 1;
-            var newHeight = ((inputHeight - _filterHeight + (2 * _padding)) / _yStride) + 1;
+            if (inputWidth + (2 * _padding) < _filterWidth)
+                throw new ArgumentException($"Convolutional filter width {_filterWidth} exceeds the available input width {inputWidth} + 2*{_padding} padding = {inputWidth + (2 * _padding)}");
+            if (inputHeight + (2 * _padding) < _filterHeight)
+                throw new ArgumentException($"Convolutional filter height {_filterHeight} exceeds the available input height {inputHeight} + 2*{_padding} padding = {inputHeight + (2 * _padding)}");
+            var newWidth = ((inputWidth + (2 * _padding) - _filterWidth) / _xStride) + 1;
+            var newHeight = ((inputHeight + (2 * _padding) - _filterHeight) / _yStride) + 1;
 
             if (_padding > 0)
                 tensor = tensor.AddPadding(_padding);
@@ -146,19 +152,27 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
 			// read the bias parameters
 			var bias = factory.Context.LoadReadOnlyVectorFrom(reader);
-            // ReSharper disable once ConditionIsAlwaysTrueOrFalse
-            if (_bias == null)
-                _bias = bias.Create(lap);
-            else
-                bias.CopyTo(_bias);
+			         // ReSharper disable once ConditionIsAlwaysTrueOrFalse
+			         if (_bias == null)
+			             _bias = bias.Create(lap);
+			         else {
+			             // validate the loaded shape against the existing tensor before copying.
+			             if (bias.Size != _bias.Size)
+			                 throw new ArgumentException($"Loaded bias size {bias.Size} does not match the existing bias size {_bias.Size}");
+			             bias.CopyTo(_bias);
+			         }
 
-            // read the weight parameters
+			         // read the weight parameters
 			var weight = factory.Context.ReadMatrixFrom(reader);
-            // ReSharper disable once ConditionIsAlwaysTrueOrFalse
-            if (_filter == null)
+			         // ReSharper disable once ConditionIsAlwaysTrueOrFalse
+			         if (_filter == null)
 				_filter = weight.Create(lap);
-            else
-                weight.CopyTo(_filter);
+			         else {
+			             // validate the loaded shape against the existing tensor before copying.
+			             if (weight.RowCount != _filter.RowCount || weight.ColumnCount != _filter.ColumnCount)
+			                 throw new ArgumentException($"Loaded filter shape {weight.RowCount}x{weight.ColumnCount} does not match the existing filter shape {_filter.RowCount}x{_filter.ColumnCount}");
+			             weight.CopyTo(_filter);
+			         }
 
             // read the updater
 			_updater ??= factory.CreateWeightUpdater(_filter);

@@ -16,15 +16,20 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 var errorTensor = errorSignal.Get3DTensor();
                 var depth = errorTensor!.Depth;
                 var output = new IMatrix<float>[depth];
+                var lap = context.GetLinearAlgebraProvider();
 
                 for (uint i = 0; i < depth; i++) {
-                    var backProp = prop[i]!();
                     using var matrix = errorTensor.GetMatrix(i);
-                    var (signal, _, toNode) = backProp.Backward(matrix.AsGraphData(), context, [_source]).Single();
-                    output[i] = signal.GetMatrix();
+                    if (prop[i] is null) {
+                        // this slice had no backprop during the forward pass -> no gradient flows (zero)
+                        output[i] = lap.CreateMatrix(matrix.RowCount, matrix.ColumnCount, (_, _) => 0f);
+                    } else {
+                        var backProp = prop[i]!();
+                        var (signal, _, toNode) = backProp.Backward(matrix.AsGraphData(), context, [_source]).Single();
+                        output[i] = signal.GetMatrix();
+                    }
                 }
 
-                var lap = context.GetLinearAlgebraProvider();
                 var outputTensor = lap.CreateTensor3D(output);
                 return outputTensor.AsGraphData();
             }

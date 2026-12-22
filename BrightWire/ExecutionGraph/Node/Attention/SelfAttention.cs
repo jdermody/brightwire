@@ -237,6 +237,10 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 _Wk?.Dispose();
                 _Wv?.Dispose();
                 _Wo?.Dispose();
+                _updaterQ?.Dispose();
+                _updaterK?.Dispose();
+                _updaterV?.Dispose();
+                _updaterO?.Dispose();
             }
         }
 

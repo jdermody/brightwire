@@ -12,6 +12,11 @@ namespace BrightWire.ExecutionGraph.GradientDescent
         protected IMatrix<float> _cache = cache;
         protected IGradientDescentOptimisation _updater = updater;
 
+        /// <summary>
+        /// Small value added to the denominator of the update to avoid division by zero
+        /// </summary>
+        protected const float Epsilon = 1e-8f;
+
         public virtual void Dispose()
         {
             _cache.Dispose();
@@ -23,6 +28,7 @@ namespace BrightWire.ExecutionGraph.GradientDescent
             _cache.AddInPlace(deltaSquared);
 
             using var cachedSqrt = _cache.Sqrt();
+            cachedSqrt.AddInPlace(Epsilon);
             using var delta2 = delta.PointwiseDivide(cachedSqrt);
             _updater.Update(source, delta2, context);
         }

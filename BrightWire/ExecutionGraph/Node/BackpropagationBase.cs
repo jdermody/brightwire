@@ -22,6 +22,7 @@ namespace BrightWire.ExecutionGraph.Node
         protected BackpropagationBase(T source) { _source = source; }
 
         #region Disposal
+        bool _isDisposed;
         /// <summary>
         /// Destructor
         /// </summary>
@@ -34,6 +35,10 @@ namespace BrightWire.ExecutionGraph.Node
         /// </summary>
         public void Dispose()
         {
+            // idempotent: safe to call multiple times (e.g. from both the context disposal and a finalizer)
+            if (_isDisposed)
+                return;
+            _isDisposed = true;
             DisposeMemory(true);
             GC.SuppressFinalize(this);
         }

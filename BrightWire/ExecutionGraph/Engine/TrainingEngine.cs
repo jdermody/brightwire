@@ -51,14 +51,16 @@ namespace BrightWire.ExecutionGraph.Engine
         public async IAsyncEnumerable<ExecutionResult> Execute(IDataSource dataSource, uint batchSize = 128, Action<float>? batchCompleteCallback = null, [EnumeratorCancellation] CancellationToken ct = default)
         {
             LinearAlgebraProvider.PushScope();
-            var provider = new MiniBatchProvider(dataSource, null);
-            using var executionContext = new GraphExecutionContext(this);
-            executionContext.Add(provider.GetMiniBatches(batchSize));
+            try {
+                var provider = new MiniBatchProvider(dataSource, null);
+                using var executionContext = new GraphExecutionContext(this);
+                executionContext.Add(provider.GetMiniBatches(batchSize));
 
-            await foreach (var result in GraphBatchProcessor.ExecuteBatchLoop(LinearAlgebraProvider, executionContext, _hooks, Start, batchCompleteCallback, ct))
-                yield return result;
-
-            LinearAlgebraProvider.PopScope();
+                await foreach (var result in GraphBatchProcessor.ExecuteBatchLoop(LinearAlgebraProvider, executionContext, _hooks, Start, batchCompleteCallback, ct))
+                    yield return result;
+            } finally {
+                LinearAlgebraProvider.PopScope();
+            }
         }
 
         public NodeBase Start { get; private set; }
@@ -67,28 +69,35 @@ namespace BrightWire.ExecutionGraph.Engine
         {
             LinearAlgebraProvider.PushScope();
             LearningContext.StartEpoch();
+            try {
+                var provider = new MiniBatchProvider(DataSource, Context.Random);
+                executionContext.Add(provider.GetMiniBatches(LearningContext.BatchSize));
 
-            var provider = new MiniBatchProvider(DataSource, Context.Random);
-            executionContext.Add(provider.GetMiniBatches(LearningContext.BatchSize));
+                float operationCount = executionContext.RemainingOperationCount;
+                var index = 0f;
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
+                    LinearAlgebraProvider.PushScope();
+                    try {
+                        var contextList = await Train(executionContext, LearningContext, operation, ct).ToListAsync(ct);
+                        LearningContext.ApplyUpdates();
+                        foreach (var context in contextList)
+                            context.Dispose();
+                    } finally {
+                        LinearAlgebraProvider.PopScope();
+                    }
 
-            float operationCount = executionContext.RemainingOperationCount;
-            var index = 0f;
-            while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                LinearAlgebraProvider.PushScope();
-                var contextList = await Train(executionContext, LearningContext, operation, ct).ToListAsync(ct);
-                LearningContext.ApplyUpdates();
-                foreach (var context in contextList)
-                    context.Dispose();
-                LinearAlgebraProvider.PopScope();
-
-                if (batchCompleteCallback != null) {
-                    var percentage = (++index) / operationCount;
-                    batchCompleteCallback(percentage);
+                    if (batchCompleteCallback != null) {
+                        var percentage = (++index) / operationCount;
+                        batchCompleteCallback(percentage);
+                    }
                 }
+            } finally {
+                // on cancellation (or an exception mid-epoch) drop any operations still queued so a
+                // subsequent Train does not silently reprocess stale mini-batches from the interrupted run.
+                executionContext.ClearPendingOperations();
+                LearningContext.EndEpoch();
+                LinearAlgebraProvider.PopScope();
             }
-
-            LearningContext.EndEpoch();
-            LinearAlgebraProvider.PopScope();
         }
 
         async IAsyncEnumerable<IGraphContext> Train(GraphExecutionContext executionContext, ILearningContext? learningContext, IGraphOperation operation, [EnumeratorCancellation] CancellationToken ct)
@@ -157,13 +166,18 @@ namespace BrightWire.ExecutionGraph.Engine
 			    return $"{name}error: {score:N4}";
 		    }
 
-            var testResults = new List<ExecutionResult>();
-            await foreach (var result in Execute(testDataSource, batchSize, batchCompleteCallback)) {
-                if(result.Target != null)
-                    testResults.Add(result);
-            }
+            // stream-average the error incrementally (running sum + count) instead of
+            // materialising every ExecutionResult for the whole test set in memory.
             var errorMetric = LearningContext.ErrorMetric;
-            var testError = testResults.Any() ? testResults.Average(o => o.CalculateError(errorMetric)) : 0;
+            double errorSum = 0;
+            uint errorCount = 0;
+            await foreach (var result in Execute(testDataSource, batchSize, batchCompleteCallback)) {
+                if (result.Target != null) {
+                    errorSum += result.CalculateError(errorMetric);
+                    ++errorCount;
+                }
+            }
+            var testError = errorCount > 0 ? (float)(errorSum / errorCount) : 0;
 
             // A NaN error means the network has degenerated (e.g. through overflow): the loss
             // functions deliberately propagate NaNs rather than sanitising them, so this is the
@@ -212,9 +226,12 @@ namespace BrightWire.ExecutionGraph.Engine
         public ILearningContext LearningContext { get; }
         public void LoadParametersFrom(GraphFactory factory, ExecutionGraphModel graph)
         {
-            LoadParameters(factory, graph.InputNode);
+            // index every node in the graph once (O(V)) so each model node resolves in O(1)
+            // instead of triggering a full DFS (FindById/FindByName) per node - the previous O(N^2).
+            var (byId, byName) = BuildNodeIndex();
+            LoadParameters(factory, graph.InputNode, byId, byName);
             foreach (var node in graph.OtherNodes)
-                LoadParameters(factory, node);
+                LoadParameters(factory, node, byId, byName);
         }
 
         public IGraphExecutionEngine CreateExecutionEngine(ExecutionGraphModel? model)
@@ -228,12 +245,32 @@ namespace BrightWire.ExecutionGraph.Engine
             LearningContext.ResetEpoch();
         }
 
-        void LoadParameters(GraphFactory factory, ExecutionGraphModel.Node nodeModel)
-		{
-			var node = Start.FindById(nodeModel.Id);
+        (Dictionary<string, NodeBase>, Dictionary<string, NodeBase>) BuildNodeIndex()
+        {
+            var byId = new Dictionary<string, NodeBase>();
+            var byName = new Dictionary<string, NodeBase>();
+            var visited = new HashSet<NodeBase>();
+            var stack = new Stack<NodeBase>();
+            stack.Push(Start);
+            while (stack.Count > 0) {
+                var curr = stack.Pop();
+                if (!visited.Add(curr))
+                    continue;
+                byId[curr.Id] = curr;
+                if (!String.IsNullOrEmpty(curr.Name))
+                    byName[curr.Name!] = curr;
+                foreach (var wire in curr.Output)
+                    stack.Push(wire.SendTo);
+            }
+            return (byId, byName);
+        }
+
+        void LoadParameters(GraphFactory factory, ExecutionGraphModel.Node nodeModel, Dictionary<string, NodeBase> byId, Dictionary<string, NodeBase> byName)
+   {
+    byId.TryGetValue(nodeModel.Id, out var node);
             if(node is null && !String.IsNullOrEmpty(nodeModel.Name))
-                node = Start.FindByName(nodeModel.Name);
-			node?.LoadParameters(factory, nodeModel);
-		}
+                byName.TryGetValue(nodeModel.Name, out node);
+    node?.LoadParameters(factory, nodeModel);
+   }
     }
 }

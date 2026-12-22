@@ -33,7 +33,7 @@ namespace BrightWire.ExecutionGraph.Node.Helper
         protected override void Initialise(GraphFactory factory, string? description, byte[]? data)
         {
             if (description == null)
-                throw new Exception("Description cannot be null");
+                throw new ArgumentException("Description cannot be null");
 
             Action = GenericActivator.CreateUninitialized<IAction>(TypeLoader.LoadType(description));
             Action.Initialise(data != null ? Encoding.UTF8.GetString(data) : "");

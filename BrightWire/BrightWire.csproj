@@ -71,4 +71,8 @@
     <ProjectReference Include="..\BrightData\BrightData.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="BrightWire.UnitTests" />
+  </ItemGroup>
+
 </Project>

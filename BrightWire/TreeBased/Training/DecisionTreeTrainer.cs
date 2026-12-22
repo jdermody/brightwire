@@ -16,29 +16,32 @@ namespace BrightWire.TreeBased.Training
     /// is chosen by maximizing information gain (reduction in entropy).
     /// </summary>
     /// <remarks>
+    /// Only categorical and numeric feature columns are used - index list, tensor and date/time
+    /// columns are ignored, and training throws if no usable feature columns remain. Feature
+    /// columns must not contain null values.
     /// Reference: https://en.wikipedia.org/wiki/Decision_tree_learning
     /// </remarks>
     public static class DecisionTreeTrainer
     {
         /// <summary>
         /// Represents a single attribute split during tree construction.
-        /// A split is either a categorical value match or a numeric threshold comparison.
+        /// A split is either a multiway categorical split over a column's distinct values
+        /// or a numeric threshold comparison.
         /// </summary>
         private sealed class Attribute
         {
             private readonly uint _columnIndex;
-            private readonly string? _category;
+            private readonly bool _isCategorical;
             private readonly double? _split;
 
             /// <summary>
-            /// Creates a categorical attribute split that matches a specific category value.
+            /// Creates a categorical attribute that partitions a column by its distinct values.
             /// </summary>
             /// <param name="columnIndex">The column to split on.</param>
-            /// <param name="category">The category value to match.</param>
-            public Attribute(uint columnIndex, string category)
+            public Attribute(uint columnIndex)
             {
                 _columnIndex = columnIndex;
-                _category = category;
+                _isCategorical = true;
                 _split = null;
             }
 
@@ -46,11 +49,11 @@ namespace BrightWire.TreeBased.Training
             /// Creates a numeric attribute split using a threshold comparison.
             /// </summary>
             /// <param name="columnIndex">The column to split on.</param>
-            /// <param name="split">The threshold value. Values below go left, values above go right.</param>
+            /// <param name="split">The threshold value. Values below go below, values at or above go above.</param>
             public Attribute(uint columnIndex, double split)
             {
                 _columnIndex = columnIndex;
-                _category = null;
+                _isCategorical = false;
                 _split = split;
             }
 
@@ -60,9 +63,9 @@ namespace BrightWire.TreeBased.Training
             public uint ColumnIndex => _columnIndex;
 
             /// <summary>
-            /// Gets the category value for categorical splits, or null for numeric splits.
+            /// True if this attribute splits a column categorically, false for numeric threshold splits.
             /// </summary>
-            public string? Category => _category;
+            public bool IsCategorical => _isCategorical;
 
             /// <summary>
             /// Gets the threshold value for numeric splits, or null for categorical splits.
@@ -72,29 +75,30 @@ namespace BrightWire.TreeBased.Training
             /// <inheritdoc />
             public override bool Equals(object? obj)
             {
-                if (obj is Attribute other)
-                    return other._columnIndex == _columnIndex && other._category == _category && Math<double>.AreApproximatelyEqual(_split, other._split);
-                return false;
+                if (obj is not Attribute other)
+                    return false;
+                // numeric thresholds are midpoints computed deterministically from the same sorted
+                // values, so exact equality is sufficient - and stays consistent with GetHashCode
+                return other._columnIndex == _columnIndex
+                    && other._isCategorical == _isCategorical
+                    && other._split == _split;
             }
 
             /// <inheritdoc />
-            public override int GetHashCode()
-            {
-                if (_category != null)
-                    return _columnIndex.GetHashCode() ^ _category.GetHashCode();
-                return _columnIndex.GetHashCode() ^ _split!.GetHashCode();
-            }
+            public override int GetHashCode() => HashCode.Combine(_columnIndex, _isCategorical, _split);
 
             /// <inheritdoc />
             public override string ToString()
             {
-                if (_category != null)
-                    return $"{_category} ({_columnIndex})";
+                if (_isCategorical)
+                    return $"categorical ({_columnIndex})";
                 return $"threshold: {_split} ({_columnIndex})";
             }
 
             /// <summary>
             /// Partitions the given rows into groups based on this attribute split.
+            /// Categorical attributes group rows by the column's distinct values; numeric attributes
+            /// group rows as below or above the threshold.
             /// </summary>
             /// <param name="rows">The rows to partition.</param>
             /// <returns>A dictionary mapping partition labels to the rows belonging to each partition.</returns>
@@ -102,7 +106,7 @@ namespace BrightWire.TreeBased.Training
             {
                 List<InMemoryRow>? temp;
                 var ret = new Dictionary<string, List<InMemoryRow>>();
-                if (_category != null)
+                if (_isCategorical)
                 {
                     foreach (var item in rows)
                     {
@@ -118,7 +122,7 @@ namespace BrightWire.TreeBased.Training
                     foreach (var item in rows)
                     {
                         var val = item.GetValue(_columnIndex);
-                        var label = val < splitVal ? LabelBelow : LabelAbove;
+                        var label = val < splitVal ? DecisionTree.LabelBelow : DecisionTree.LabelAbove;
                         if (!ret.TryGetValue(label, out temp))
                             ret.Add(label, temp = []);
                         temp.Add(item);
@@ -126,16 +130,6 @@ namespace BrightWire.TreeBased.Training
                 }
                 return ret;
             }
-
-            /// <summary>
-            /// Label used for rows below the numeric threshold.
-            /// </summary>
-            private const string LabelBelow = "below";
-
-            /// <summary>
-            /// Label used for rows at or above the numeric threshold.
-            /// </summary>
-            private const string LabelAbove = "above";
         }
 
         /// <summary>
@@ -252,7 +246,6 @@ namespace BrightWire.TreeBased.Training
         private class Node
         {
             private readonly Dictionary<string, int> _classCount;
-            private Node? _parent;
             private Attribute? _attribute;
             private Node[]? _children;
             private readonly TableInfo _tableInfo;
@@ -279,15 +272,25 @@ namespace BrightWire.TreeBased.Training
             /// <returns>A serializable decision tree node.</returns>
             public DecisionTree.Node AsDecisionTreeNode()
             {
-                var ret = new DecisionTree.Node
-                {
-                    ColumnIndex = _attribute?.ColumnIndex,
-                    MatchLabel = MatchLabel,
-                    Split = _attribute?.Split,
-                    Children = _children?.Select(c => c.AsDecisionTreeNode()).ToArray(),
-                    Classification = PredictedClass
-                };
-                return ret;
+                // iterative conversion - a recursive conversion could overflow the stack on very deep trees
+                var root = new DecisionTree.Node();
+                var stack = new Stack<(Node source, DecisionTree.Node target)>();
+                stack.Push((this, root));
+                while (stack.Count > 0) {
+                    var (source, target) = stack.Pop();
+                    target.ColumnIndex = source._attribute?.ColumnIndex;
+                    target.MatchLabel = source.MatchLabel;
+                    target.Split = source._attribute?.Split;
+                    target.Classification = source.PredictedClass;
+                    if (source._children is null)
+                        continue;
+                    target.Children = new DecisionTree.Node[source._children.Length];
+                    for (var i = 0; i < source._children.Length; i++) {
+                        target.Children[i] = new DecisionTree.Node();
+                        stack.Push((source._children[i], target.Children[i]));
+                    }
+                }
+                return root;
             }
 
             /// <summary>
@@ -301,42 +304,30 @@ namespace BrightWire.TreeBased.Training
                     if (_cachedAttributes != null)
                         return _cachedAttributes;
 
-                    var continuousValues = new Dictionary<uint, HashSet<double>>();
-                    var categoricalValues = new Dictionary<uint, HashSet<string>>();
-                    foreach (var item in Data)
+                    var ret = new List<Attribute>();
+                    foreach (var column in _tableInfo.CategoricalColumns)
                     {
-                        foreach (var column in _tableInfo.CategoricalColumns)
-                        {
-                            if (!categoricalValues.TryGetValue(column, out var temp2))
-                                categoricalValues.Add(column, temp2 = []);
-                            temp2.Add(item.GetCategory(column));
-                        }
-                        foreach (var column in _tableInfo.ContinuousColumns)
-                        {
-                            if (!continuousValues.TryGetValue(column, out var temp))
-                                continuousValues.Add(column, temp = []);
-                            temp.Add(item.GetValue(column));
-                        }
+                        // a categorical column contributes a single multiway split attribute - partitioning
+                        // groups the rows by the column's distinct values, so one attribute is sufficient
+                        var distinct = new HashSet<string>();
+                        foreach (var item in Data)
+                            distinct.Add(item.GetCategory(column));
+                        if (distinct.Count > 1)
+                            ret.Add(new Attribute(column));
                     }
-
-                    var ret = new HashSet<Attribute>();
-                    foreach (var column in categoricalValues)
+                    foreach (var column in _tableInfo.ContinuousColumns)
                     {
-                        if (column.Value.Count > 1)
+                        var distinct = new HashSet<double>();
+                        foreach (var item in Data)
+                            distinct.Add(item.GetValue(column));
+                        if (distinct.Count > 1)
                         {
-                            foreach (var item in column.Value)
-                                ret.Add(new Attribute(column.Key, item));
-                        }
-                    }
-                    foreach (var column in continuousValues)
-                    {
-                        if (column.Value.Count > 1)
-                        {
-                            var orderedContinuous = column.Value.OrderBy(v => v).ToList();
+                            // candidate thresholds are the midpoints between adjacent distinct values
+                            var orderedContinuous = distinct.OrderBy(v => v).ToList();
                             for (var i = 1; i < orderedContinuous.Count; i++)
                             {
                                 var mid = (orderedContinuous[i - 1] + orderedContinuous[i]) / 2;
-                                ret.Add(new Attribute(column.Key, mid));
+                                ret.Add(new Attribute(column, mid));
                             }
                         }
                     }
@@ -376,10 +367,7 @@ namespace BrightWire.TreeBased.Training
                 _attribute = attribute;
                 _children = children;
                 foreach (var child in children)
-                {
-                    child._parent = this;
                     child.Depth = this.Depth + 1;
-                }
                 return children;
             }
 
@@ -388,25 +376,6 @@ namespace BrightWire.TreeBased.Training
             /// Cached at assignment time for O(1) access.
             /// </summary>
             public int Depth { get; private set; }
-
-            /// <summary>
-            /// Gets the number of leaf nodes in the subtree rooted at this node.
-            /// </summary>
-            public int Leaves
-            {
-                get
-                {
-                    if (_children == null)
-                        return 1;
-                    else
-                    {
-                        var ret = 0;
-                        foreach (var child in _children)
-                            ret += child.Leaves;
-                        return ret;
-                    }
-                }
-            }
 
             /// <summary>
             /// Gets a value indicating whether this node is a leaf (pure or single-class).
@@ -474,12 +443,18 @@ namespace BrightWire.TreeBased.Training
         /// <param name="config">Optional configuration for controlling tree growth. Defaults to unrestricted growth.</param>
         /// <returns>A trained <see cref="DecisionTree"/> model.</returns>
         /// <exception cref="ArgumentNullException">Thrown when table is null.</exception>
+        /// <exception cref="ArgumentException">Thrown when the table has no rows or no categorical or numeric feature columns.</exception>
         public static DecisionTree Train(IDataTable table, Config? config = null)
         {
             if (table == null)
                 throw new ArgumentNullException(nameof(table));
 
             var tableInfo = new TableInfo(table);
+            if (tableInfo.Data.Count == 0)
+                throw new ArgumentException("The training table contains no rows", nameof(table));
+            if (!tableInfo.CategoricalColumns.Any() && !tableInfo.ContinuousColumns.Any())
+                throw new ArgumentException("The training table contains no categorical or numeric feature columns - index list, tensor and date/time columns cannot be used as features", nameof(table));
+
             var root = new Node(tableInfo, tableInfo.Data, null);
             var stack = new Stack<Node>();
             stack.Push(root);
@@ -490,7 +465,7 @@ namespace BrightWire.TreeBased.Training
             double? minInformationGain = config?.MinInformationGain;
             var maxAttributes = config?.MaxAttributes;
 
-            while (stack.Any())
+            while (stack.Count > 0)
             {
                 var node = stack.Pop();
 
@@ -498,17 +473,18 @@ namespace BrightWire.TreeBased.Training
                 if (node.IsLeaf)
                     continue;
 
-                // stop when there are no more features left to split
-                var attributes = node.Attributes;
-                if (!attributes.Any())
-                    continue;
-
-                // stop when max depth is exceeded
+                // stop when max depth is exceeded - the cheap checks come first so that the
+                // attribute enumeration is only performed for nodes that can actually split
                 if (maxDepth.HasValue && node.Depth >= maxDepth.Value)
                     continue;
 
                 // stop when the node has too few samples
                 if (minDataPerNode.HasValue && node.Data.Count < minDataPerNode.Value)
+                    continue;
+
+                // stop when there are no more features left to split
+                var attributes = node.Attributes;
+                if (attributes.Length == 0)
                     continue;
 
                 // limit the number of attributes considered at this split

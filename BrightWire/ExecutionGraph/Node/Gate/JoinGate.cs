@@ -27,7 +27,7 @@ namespace BrightWire.ExecutionGraph.Node.Gate
             data.Reverse();
             var curr = data.First().Data;
             if (curr?.ColumnCount != data.First().Size)
-                throw new Exception("Sizes are different");
+                throw new ArgumentException("Sizes are different");
 
             var list = new List<IncomingChannel>();
             var nodes = data.Select(d => d.Source!).ToArray();

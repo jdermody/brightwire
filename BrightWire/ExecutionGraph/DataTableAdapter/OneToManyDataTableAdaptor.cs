@@ -34,7 +34,7 @@ namespace BrightWire.ExecutionGraph.DataTableAdapter
                     throw new ArgumentException("Rows between input and output data tables do not match");
             }
             if (inputVector == null || outputMatrix == null)
-                throw new Exception("No data found");
+                throw new InvalidOperationException("No data found");
 
             InputSize = inputVector.Size;
             OutputSize = outputMatrix.ColumnCount;

@@ -22,8 +22,9 @@ namespace BrightWire.TreeBased
             return [.. _forest
                 .Select(t => t.Classify(row).Single())
                 .GroupBy(d => d.Label)
-                .Select(g => (Label: g.Key, CombinedScore: g.Sum(d => d.Weight)))
-                .OrderByDescending(d => d.CombinedScore)]
+                // every tree contributes a weight of 1, so the combined weight is the number of trees voting for the label
+                .Select(g => (Label: g.Key, Weight: g.Sum(d => d.Weight)))
+                .OrderByDescending(d => d.Weight)]
             ;
         }
     }

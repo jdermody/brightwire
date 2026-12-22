@@ -126,13 +126,17 @@ namespace ExampleCode.DataTableTrainers
             var errorMetric = graph.ErrorMetric.BinaryClassification;
 
             // create the property set
+            // note: these hyper-parameters were tuned against the legacy epoch-count Adam bias
+            // correction; with the correct per-step counter the correction converges much earlier,
+            // removing an effective learning-rate boost this example relies on. Use the legacy
+            // mode explicitly (see GraphFactory.Adam(useStepCount)).
             graph.CurrentPropertySet
-                .Use(graph.GradientDescent.Adam)
+                .Use(graph.Adam())
                 .Use(graph.GaussianWeightInitialisation(false, 0.005f, GaussianVarianceCalibration.SquareRoot2N, GaussianVarianceCount.FanInFanOut))
             ;
 
             const uint batchSize = 8;
-            const uint hiddenLayerSize = 32;
+            const uint hiddenLayerSize = 64;
             const float trainingRate = 0.01f;
 
             // indicate that this is Sequence to Sequence as the sequence lengths are the same
@@ -148,6 +152,9 @@ namespace ExampleCode.DataTableTrainers
                 .AddLstm(hiddenLayerSize, "encoder2")
                 .Add(graph.ReluActivation())
                 .AddSequenceToSequencePivot("encoder2", "decoder")
+                // attend to the encoder hidden states and the decoder's previous hidden state
+                // (the attention diagnostics below only print when this node is present)
+                .AddSelfAttention("encoder2", "decoder", hiddenLayerSize, hiddenLayerSize, "self-attention")
                 .AddGru(hiddenLayerSize, "decoder")
                 .AddRecurrentBridge("decoder", "decoder2")
                 .AddGru(hiddenLayerSize, "decoder2")

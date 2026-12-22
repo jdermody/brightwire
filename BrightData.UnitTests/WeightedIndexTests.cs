@@ -21,6 +21,15 @@ namespace BrightData.UnitTests
         }
 
         [Fact]
+        public void ToXml()
+        {
+            // regression - the xml writer must be flushed before the string builder is read,
+            // otherwise the buffered xml is lost and an empty string is returned
+            var xml = WeightedIndexList.Create((0, 1f), (1, 2f)).ToXml();
+            xml.Should().Be("<weighted-index-list>0:1|1:2</weighted-index-list>");
+        }
+
+        [Fact]
         public void Equality()
         {
             var first = WeightedIndexList.Create((0, 1f), (1, 2f), (2, 3f));

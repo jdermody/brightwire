@@ -6,6 +6,9 @@ namespace BrightWire.Helper
     /// <summary>
     /// Property set implementation
     /// </summary>
+    /// <remarks>
+	/// This implementation is not thread safe; it is intended for single threaded graph configuration.
+	/// </remarks>
     internal class PropertySet(LinearAlgebraProvider<float> lap) : IPropertySet
     {
         public const string WeightInitialisationLabel              = "bw:weight-initialisation";

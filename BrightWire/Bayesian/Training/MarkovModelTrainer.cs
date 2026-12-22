@@ -45,7 +45,7 @@ namespace BrightWire.Bayesian.Training
                     .Where(d => d.Count >= minObservations)
                     .ToList()
                 ;
-                var total = (float)transitions.Sum(t => t.Count);
+                var total = (double)transitions.Sum(t => t.Count);
                 if (total > 0) {
                     ret.Add(new MarkovModelObservation2<T>(item.Key.Item1, item.Key.Item2, transitions.Select(t => new MarkovModelStateTransition<T>(t.Key, t.Count / total))));
                 }
@@ -93,7 +93,7 @@ namespace BrightWire.Bayesian.Training
                     .Where(d => d.Count >= minObservations)
                     .ToList()
                 ;
-                var total = (float)transitions.Sum(t => t.Count);
+                var total = (double)transitions.Sum(t => t.Count);
                 if (total > 0) {
                     ret.Add(new MarkovModelObservation3<T>(item.Key.Item1, item.Key.Item2, item.Key.Item3, transitions.Select(t => new MarkovModelStateTransition<T>(t.Key, t.Count / total))));
                 }

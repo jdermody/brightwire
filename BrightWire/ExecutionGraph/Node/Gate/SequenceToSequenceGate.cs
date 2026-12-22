@@ -1,5 +1,6 @@
-﻿using System;
+using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BrightData.Helper;
@@ -16,12 +17,17 @@ namespace BrightWire.ExecutionGraph.Node.Gate
 
         public override (NodeBase FromNode, IGraphData Output, Func<IBackpropagate>? BackProp) ForwardSingleStep(IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
+            // at the start of a fresh sequence, drop any encoder contexts left by an interrupted
+            // previous run so they cannot be replayed (and leak) on the next encoder pass.
+            if (context.BatchSequence.Type == MiniBatchSequenceType.SequenceStart)
+                _encoderContext?.Clear();
+
             _encoderContext ??= new ConcurrentStack<IGraphContext>();
             _encoderContext.Push(context);
 
             if (context.BatchSequence.Type == MiniBatchSequenceType.SequenceEnd) {
                 var nextBatch = context.BatchSequence.MiniBatch.NextMiniBatch
-                    ?? throw new Exception("No following mini batch was found");
+                    ?? throw new InvalidOperationException("No following mini batch was found");
 
                 // connect the hidden states of the encoder to the decoder
                 var hiddenForward = context.GetData("hidden-forward").Single(d => d.Name == _encoderName);
@@ -29,7 +35,7 @@ namespace BrightWire.ExecutionGraph.Node.Gate
                 if (FindByName(_decoderName) is IHaveMemoryNode node)
                     memoryFeeder = (MemoryFeeder)node.Memory;
                 else
-                    throw new Exception($"{_decoderName} was not found or does not have a memory node");
+                    throw new KeyNotFoundException($"{_decoderName} was not found or does not have a memory node");
                 context.ExecutionContext.SetMemory(memoryFeeder.Id, hiddenForward.Data.GetMatrix());
                 memoryFeeder.LoadNextFromMemory = true;
 

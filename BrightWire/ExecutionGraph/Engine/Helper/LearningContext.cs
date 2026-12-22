@@ -61,16 +61,26 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
                 BackpropagateThroughTime(null);
             
             // group on each node and updated combination and apply average error if multiple errors are defined
-            foreach(var group in _nodeError.GroupBy(d => (d.Node, d.ErrorType))) {
-                if(group.Count() > 1) {
-                    using var averageError = group.Select(d => d.Error).Average(false);
-                    group.Key.Node.ApplyError(group.Key.ErrorType, averageError, this);
-                }else {
-                    using var error = group.Single().Error;
-                    group.Key.Node.ApplyError(group.Key.ErrorType, error, this);
+            try {
+                foreach(var group in _nodeError.GroupBy(d => (d.Node, d.ErrorType))) {
+                    if(group.Count() > 1) {
+                        // average WITHOUT disposing the individual inputs. In a
+                        // recurrent/BPTT graph those error tensors are shared (referenced by multiple
+                        // deferred backpropagations / execution history), so disposing them here causes
+                        // a use-after-free. Only the computed average is owned by us and is disposed via
+                        // `using` below.
+                        using var averageError = group.Select(d => d.Error).Average(false);
+                        group.Key.Node.ApplyError(group.Key.ErrorType, averageError, this);
+                    }else {
+                        using var error = group.Single().Error;
+                        group.Key.Node.ApplyError(group.Key.ErrorType, error, this);
+                    }
                 }
+            } finally {
+                // always clear so a failure (or cancellation) cannot leave stale errors that contaminate
+                // the next mini-batch
+                _nodeError.Clear();
             }
-            _nodeError.Clear();
         }
 
         public void StartEpoch()
@@ -107,7 +117,6 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
         {
             int depth = 0;
             IGraphData? lastError = null;
-            // TOD: average the error?
             while (_deferredBackpropagation.Count > 0 && depth < maxDepth) {
                 var (data, callback) = _deferredBackpropagation.Pop();
                 var error = callback(signalOverride ?? data ?? lastError);
@@ -115,6 +124,8 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
                     lastError = error;
                 ++depth;
             }
+            // when maxDepth truncates the walk, any deferred entries still on the stack are
+            // discarded. This is now intentional (bounded backpropagation through time)
             _deferredBackpropagation.Clear();
             return lastError;
         }

@@ -1,4 +1,5 @@
-﻿using System.Globalization;
+﻿using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Xml;
@@ -13,6 +14,16 @@ namespace BrightWire.Models.TreeBased
     /// </summary>
     public class DecisionTree : IAmSerializable
     {
+        /// <summary>
+        /// Match label of the child node that receives values below a numeric split threshold
+        /// </summary>
+        internal const string LabelBelow = "below";
+
+        /// <summary>
+        /// Match label of the child node that receives values at or above a numeric split threshold
+        /// </summary>
+        internal const string LabelAbove = "above";
+
         /// <summary>
         /// A node in the decision tree
         /// </summary>
@@ -49,22 +60,38 @@ namespace BrightWire.Models.TreeBased
             /// <param name="writer">The XML writer</param>
             public void WriteTo(XmlWriter writer)
             {
-                writer.WriteStartElement("node");
-                if (MatchLabel != null)
-                    writer.WriteAttributeString("matches", MatchLabel);
+                // iterative traversal - a recursive write could overflow the stack on very deep trees.
+                // a node that has children is followed on the stack by a close marker, so the end
+                // element is only written once every child and its subtree have been written
+                var stack = new Stack<(Node node, bool closeElement)>();
+                stack.Push((this, false));
+                while (stack.Count > 0) {
+                    var (node, closeElement) = stack.Pop();
+                    if (closeElement) {
+                        writer.WriteEndElement();
+                        continue;
+                    }
 
-                if (Split.HasValue)
-                    writer.WriteAttributeString("split", Split.Value.ToString(CultureInfo.InvariantCulture));
-                if(ColumnIndex.HasValue)
-                    writer.WriteAttributeString("column", ColumnIndex.Value.ToString());
-                if (Classification != null)
-                    writer.WriteAttributeString("classification", Classification);
+                    writer.WriteStartElement("node");
+                    if (node.MatchLabel != null)
+                        writer.WriteAttributeString("matches", node.MatchLabel);
 
-                if (Children != null) {
-                    foreach (var child in Children)
-                        child.WriteTo(writer);
+                    if (node.Split.HasValue)
+                        writer.WriteAttributeString("split", node.Split.Value.ToString(CultureInfo.InvariantCulture));
+                    if (node.ColumnIndex.HasValue)
+                        writer.WriteAttributeString("column", node.ColumnIndex.Value.ToString());
+                    if (node.Classification != null)
+                        writer.WriteAttributeString("classification", node.Classification);
+
+                    if (node.Children is { Length: > 0 }) {
+                        // children are pushed in reverse so that they are written in order
+                        stack.Push((node, true));
+                        for (var i = node.Children.Length - 1; i >= 0; i--)
+                            stack.Push((node.Children[i], false));
+                    } else {
+                        writer.WriteEndElement();
+                    }
                 }
-                writer.WriteEndElement();
             }
 
             /// <inheritdoc />
@@ -92,8 +119,13 @@ namespace BrightWire.Models.TreeBased
             get
             {
                 var sb = new StringBuilder();
-	            Root.WriteTo(XmlWriter.Create(new StringWriter(sb)));
-	            return sb.ToString();
+                // the writer must be disposed so that buffered xml is flushed to the string builder.
+                // the scope is explicit because a `using var` would only dispose (and flush) after
+                // the return value was read, producing an empty string
+                using (var writer = XmlWriter.Create(new StringWriter(sb))) {
+                    Root.WriteTo(writer);
+                }
+                return sb.ToString();
             }
         }
 

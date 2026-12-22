@@ -324,6 +324,10 @@ namespace BrightWire
 		/// <summary>
 		/// Use the specified gradient descent optimisation
 		/// </summary>
+		/// <remarks>
+		/// When no template based descriptor is in use, this same instance is returned for every weight
+		/// matrix and will be disposed along with the graph - supply a stateless optimisation in that case.
+		/// </remarks>
 		/// <param name="optimisation"></param>
 		/// <returns></returns>
 		IPropertySet Use(IGradientDescentOptimisation optimisation);
