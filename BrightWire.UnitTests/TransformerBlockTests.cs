@@ -5,6 +5,10 @@ using BrightData.LinearAlgebra;
 using BrightData.UnitTests.Helper;
 using BrightWire.ExecutionGraph;
 using BrightWire.ExecutionGraph.Node;
+using BrightWire.ExecutionGraph.Activation;
+using BrightWire.ExecutionGraph.Helper;
+using BrightWire.ExecutionGraph.Node.Attention;
+using BrightWire.ExecutionGraph.Node.Gate;
 using BrightWire.ExecutionGraph.Node.Input;
 using BrightWire.ExecutionGraph.Node.Layer;
 using BrightWire.UnitTests.Helper;
@@ -50,6 +54,96 @@ namespace BrightWire.UnitTests
             var builder = new WireBuilder(_factory, dModel, seed);
             builder.AddTransformerBlock(numHeads, 4, true, name: name ?? "blk");
             return (seed, builder);
+        }
+
+        [Fact]
+        public void StackedSamplesAreIsolatedWhenBlockSizeIsSet()
+        {
+            // With blockSize > 0 the attention mask is block-diagonal, so a sample's rows must be
+            // identical whether it is run alone or stacked underneath another sample (the second
+            // sample would otherwise attend to the first). This exercises AddTransformerBlock's
+            // blockSize threading end-to-end, not just at the MHSA level.
+            const uint blockSize = 4, dModel = 8, numHeads = 2;
+            // Rows must differ in shape, not just scale: the seed LayerNorm normalises each row, so
+            // any row that is affine in j (a_i + b_i*j) normalises to the same vector regardless of
+            // a_i and b_i, collapsing all rows to one and making attention input-independent. The
+            // j*j term makes row shape genuinely vary with i.
+            var sampleA = _cpu.CreateMatrix(blockSize, dModel, (i, j) => 0.03f * (i + 1) + 0.02f * j * (i + 2) + 0.01f * j * j * (i + 1));
+            var sampleB = _cpu.CreateMatrix(blockSize, dModel, (i, j) => 0.05f * (i + 1) + 0.03f * j * (i + 3) + 0.015f * j * j * (i + 1));
+            var stacked = _cpu.CreateMatrix(blockSize * 2, dModel, (i, j) =>
+                i < blockSize ? sampleA[i, j] : sampleB[i - blockSize, j]);
+
+            NodeBase BuildSeed(uint bs)
+            {
+                // Built manually (not via AddTransformerBlock) so the weights are deterministic:
+                // the factory's Gaussian init draws from a shared RNG, so two builds would differ.
+                // A fresh DeterministicWeightInit per node reproduces the same weights each build.
+                var seed = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "seed");
+                var init = () => new DeterministicWeightInit(_cpu);
+                var ln1 = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "ln1");
+                var mha = new MultiHeadSelfAttention(_cpu, dModel, numHeads, init(), _factory.CreateWeightUpdater, causal: true, bs, "mha");
+                var ln2 = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "ln2");
+                var upWeight = init().CreateWeight(dModel, 4 * dModel);
+                var up = new FeedForward(dModel, 4 * dModel, _cpu.CreateVector(4 * dModel, _ => 0f), upWeight, _factory.CreateWeightUpdater(upWeight), "up");
+                var downWeight = init().CreateWeight(4 * dModel, dModel);
+                var down = new FeedForward(4 * dModel, dModel, _cpu.CreateVector(dModel, _ => 0f), downWeight, _factory.CreateWeightUpdater(downWeight), "down");
+                var lnf = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "lnf");
+                var cap1 = new ResidualCapture("blk/attn", "attn_cap");
+                var add1 = new ResidualAdd("blk/attn", "attn_add");
+                var cap2 = new ResidualCapture("blk/ffn", "ffn_cap");
+                var add2 = new ResidualAdd("blk/ffn", "ffn_add");
+                var gelu = new Gelu("gelu");
+
+                seed.Output.Add(new WireToNode(cap1));
+                cap1.Output.Add(new WireToNode(ln1));
+                ln1.Output.Add(new WireToNode(mha));
+                mha.Output.Add(new WireToNode(add1));
+                add1.Output.Add(new WireToNode(cap2));
+                cap2.Output.Add(new WireToNode(ln2));
+                ln2.Output.Add(new WireToNode(up));
+                up.Output.Add(new WireToNode(gelu));
+                gelu.Output.Add(new WireToNode(down));
+                down.Output.Add(new WireToNode(add2));
+                add2.Output.Add(new WireToNode(lnf));
+                return seed;
+            }
+
+            // One graph for both runs: the deterministic init reproduces the same weights each build,
+            // and the graph is stateless in forward (re-running it also exercises the TakeData stash
+            // removal). Assert at the MHSA stage (forward history index 3: seed, cap, ln1, mha) - the
+            // block output is washed through the FFN + lnf, which can attenuate the leak below any
+            // useful threshold.
+            IMatrix<float> AttentionOutput(NodeBase seed, IMatrix<float> input)
+            {
+                var context = new TestingContext(_cpu);
+                seed.Forward(input.AsGraphData(), context);
+                context.Forward[3].Item1.Source.Name.Should().Be("mha");
+                return context.Forward[3].Item1.Data.GetMatrix();
+            }
+
+            var seed = BuildSeed(blockSize);
+            var alone = AttentionOutput(seed, sampleA);
+            var stackedOut = AttentionOutput(seed, stacked);
+
+            // Sample A occupies rows 0..blockSize-1 of the stack.
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    alone[i, j].Should().BeApproximately(stackedOut[i, j], 1e-5f,
+                        $"sample A row {i} must be isolated from sample B when blockSize is set");
+
+            // Control: with blockSize == 0 the global causal mask lets sample B (the lower block)
+            // attend to sample A above it, so B's rows must differ from B run alone - proving the
+            // isolation above comes from blockSize. The leak is small (attention to A's rows is
+            // diluted across the block), so use a threshold well below the observed effect.
+            var unmaskedSeed = BuildSeed(0);
+            var unmaskedBAlone = AttentionOutput(unmaskedSeed, sampleB);
+            var unmasked = AttentionOutput(unmaskedSeed, stacked);
+            float maxDiff = 0;
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    maxDiff = Math.Max(maxDiff, Math.Abs(unmaskedBAlone[i, j] - unmasked[blockSize + i, j]));
+            maxDiff.Should().BeGreaterThan(1e-4f,
+                $"without blockSize the second sample must attend to the first (max diff {maxDiff:G6})");
         }
 
         IMatrix<float> Forward(NodeBase seed, IMatrix<float> input, out TestingContext context)

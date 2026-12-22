@@ -144,8 +144,12 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             string? id = null)
             : base(name, id)
         {
+            if (dModel == 0)
+                throw new ArgumentOutOfRangeException(nameof(dModel), "Model dimension must be at least 1");
             if (numHeads == 0)
                 throw new ArgumentOutOfRangeException(nameof(numHeads), "Number of heads must be at least 1");
+            if (numHeads > dModel)
+                throw new ArgumentException($"Number of heads {numHeads} must not exceed the model dimension {dModel} (head dimension would be 0)", nameof(numHeads));
             if (dModel % numHeads != 0)
                 throw new ArgumentException($"Model dimension {dModel} must be divisible by the number of heads {numHeads}", nameof(dModel));
 
@@ -259,10 +263,10 @@ namespace BrightWire.ExecutionGraph.Node.Attention
 
         public override void WriteTo(BinaryWriter writer)
         {
-            writer.Write((int)_dModel);
-            writer.Write((int)_numHeads);
+            writer.Write(_dModel);
+            writer.Write(_numHeads);
             writer.Write(_causal);
-            writer.Write((int)_blockSize);
+            writer.Write(_blockSize);
             _Wq.WriteTo(writer);
             _Wk.WriteTo(writer);
             _Wv.WriteTo(writer);
@@ -275,7 +279,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             var dModel = reader.ReadUInt32();
             var numHeads = reader.ReadUInt32();
             var causal = reader.ReadBoolean();
-            if (numHeads == 0 || dModel % numHeads != 0)
+            if (dModel == 0 || numHeads == 0 || numHeads > dModel || dModel % numHeads != 0)
                 throw new ArgumentException($"Stored model dimension {dModel} is not divisible by the number of heads {numHeads}");
 
             _dModel = dModel;

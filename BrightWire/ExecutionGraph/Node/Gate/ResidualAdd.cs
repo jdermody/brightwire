@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 
 namespace BrightWire.ExecutionGraph.Node.Gate
 {
@@ -13,9 +12,9 @@ namespace BrightWire.ExecutionGraph.Node.Gate
     /// <remarks>
     /// Backpropagation order is enforced by graph topology: the add node sits downstream of the capture
     /// node, so its backprop always runs before the capture node's - the stash is populated before it is
-    /// consumed. The stashed clone is owned by the capture node's backprop (which disposes it); the forward
-    /// stash is owned by the context data list. See <see cref="ResidualCapture"/> for the slot-uniqueness
-    /// requirement.
+    /// consumed. Both stashes are consumed exactly once via <see cref="IGraphContext.TakeData"/> (which
+    /// removes the entry from the context) and then disposed by the consumer. See
+    /// <see cref="ResidualCapture"/> for the slot-uniqueness requirement.
     /// </remarks>
     internal class ResidualAdd(string slot, string? name = null) : NodeBase(name)
     {
@@ -37,25 +36,17 @@ namespace BrightWire.ExecutionGraph.Node.Gate
 
         public override (NodeBase FromNode, IGraphData Output, Func<IBackpropagate>? BackProp) ForwardSingleStep(IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
-            // LastOrDefault (not FirstOrDefault): in block mode there is exactly one forward stash per
-            // slot per sequence, so this is equivalent, but if the sequential multi-step fallback ever
-            // accumulates several entries under one slot we want the *current* position's stash, not the
-            // oldest. (The paired capture's error stash uses the same convention.)
-            var stashed = context.GetData(ResidualCapture.ForwardType(_slot))
-                .Where(d => d.Data.HasValue)
-                .Select(d => d.Data)
-                .LastOrDefault();
-            if (stashed is null)
+            // TakeData removes the most recent entry for the slot, so the stash is consumed exactly
+            // once (a later execution of the same slot in this sequence finds a fresh stash or throws,
+            // rather than re-reading a disposed one) and nothing is left behind in the context.
+            var entry = context.TakeData(ResidualCapture.ForwardType(_slot));
+            if (entry is null || !entry.Value.Data.HasValue)
                 throw new InvalidOperationException($"No residual forward stash found for slot '{_slot}' - a ResidualCapture must precede this node in the graph");
 
             var input = signal.GetMatrix();
             var output = input.Clone();
-            var forward = stashed.GetMatrix();
+            var forward = entry.Value.Data.GetMatrix();
             output.AddInPlace(forward);
-            // The forward stash was a clone owned by the context and is consumed exactly once per
-            // sequence (block mode); release it promptly rather than holding it until the whole
-            // sequence context is disposed - mirroring the paired capture's consume-and-dispose of the
-            // error stash. (The now-stale (Name, Data) entry lingers but is never re-read in block mode.)
             forward.Dispose();
             return (this, signal.ReplaceWith(output), () => new Backpropagation(this));
         }

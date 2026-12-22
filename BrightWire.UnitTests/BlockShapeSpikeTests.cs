@@ -52,8 +52,10 @@ namespace BrightWire.UnitTests
                 var totalRows = (uint)(count * input[0].RowCount);
                 var cols = InputSize;
 
-                var inputMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => input[i / Block][i % Block, j]);
-                var targetMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => target[i / Block][i % Block, j]);
+                // Index by the requested row ids, not by batch position (see
+                // BlockDataSourceRowIdMappingTests - MiniBatchProvider shuffles and chunks the ids).
+                var inputMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => input[rows[i / Block]][i % Block, j]);
+                var targetMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => target[rows[i / Block]][i % Block, j]);
 
                 var batch = new MiniBatch(rows, this, inputMatrix.AsGraphData(), targetMatrix.AsGraphData(),
                     false, MiniBatchSequenceType.Standard, 0);

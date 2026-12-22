@@ -221,6 +221,17 @@ namespace BrightWire
         /// <param name="type">Data type</param>
         /// <returns></returns>
         IEnumerable<(string Name, IGraphData Data)> GetData(string type);
+
+        /// <summary>
+        /// Retrieves and removes the most recently stored sequence specific data of the given type
+        /// (the entry <see cref="GetData"/> would return last). Used by consumers that own a stash
+        /// exactly once - e.g. the residual capture/add pair - so a consumed stash is not left behind
+        /// in the context and cannot be re-read (or disposed twice) by a later execution of the same
+        /// slot. Returns null when no entry of the type is stored.
+        /// </summary>
+        /// <param name="type">Data type</param>
+        /// <returns>The removed entry, or null</returns>
+        (string Name, IGraphData Data)? TakeData(string type);
     }
 
     /// <summary>

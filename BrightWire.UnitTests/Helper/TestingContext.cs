@@ -77,5 +77,16 @@ namespace BrightWire.UnitTests.Helper
                 return ret;
             return [];
         }
+
+        public (string Name, IGraphData Data)? TakeData(string type)
+        {
+            if (!_namedData.TryGetValue(type, out var list) || list.Count == 0)
+                return null;
+            var last = list[^1];
+            list.RemoveAt(list.Count - 1);
+            if (list.Count == 0)
+                _namedData.Remove(type);
+            return last;
+        }
     }
 }

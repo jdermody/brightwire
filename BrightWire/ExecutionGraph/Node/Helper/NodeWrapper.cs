@@ -49,6 +49,7 @@ namespace BrightWire.ExecutionGraph.Node.Helper
             public void ClearForBackpropagation() => context.ClearForBackpropagation();
             public void SetData(string name, string type, IGraphData data) => context.SetData(name, type, data);
             public IEnumerable<(string Name, IGraphData Data)> GetData(string type) => context.GetData(type);
+            public (string Name, IGraphData Data)? TakeData(string type) => context.TakeData(type);
         }
 
         string _nodeId = node.Id;

@@ -61,13 +61,23 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         }
 
         /// <summary>
-        /// Applies a causal mask to a score matrix: every position (i, j) with j &gt; i is set to
-        /// <see cref="CausalMaskValue"/> so that softmax produces zero attention weight on future positions.
+        /// Applies a mask to a score matrix. With <paramref name="blockSize"/> == 0 the mask is global:
+        /// every position (i, j) with j > i is set to <see cref="CausalMaskValue"/> when
+        /// <paramref name="causal"/> (softmax then produces zero attention weight on future positions).
+        /// With <paramref name="blockSize"/> > 0 the mask is block-diagonal: positions in different
+        /// stacked samples (i / blockSize != j / blockSize) are always masked - sample isolation applies
+        /// whether or not the attention is causal, so a non-causal encoder over a stacked mini-batch
+        /// still never attends across sample boundaries. Within a sample, positions after i are masked
+        /// only when <paramref name="causal"/> is true.
         /// </summary>
         /// <param name="scores">Score matrix to mask in place</param>
-        internal static void ApplyCausalMask(IMatrix<float> scores, uint blockSize = 0)
+        /// <param name="causal">True to also mask future positions within each sample</param>
+        /// <param name="blockSize">Positions per stacked sample; 0 for a single (unstacked) sequence</param>
+        internal static void ApplyMask(IMatrix<float> scores, bool causal, uint blockSize = 0)
         {
             if (blockSize == 0) {
+                if (!causal)
+                    return;
                 for (uint i = 0; i < scores.RowCount; i++) {
                     for (uint j = i + 1; j < scores.ColumnCount; j++)
                         scores[i, j] = CausalMaskValue;
@@ -75,18 +85,22 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 return;
             }
 
-            // Block-diagonal: position (i, j) is valid only if i and j are in the same sample
-            // (i / blockSize == j / blockSize) AND j is not after i within that sample
-            // (j % blockSize <= i % blockSize). Everything else is masked.
             for (uint i = 0; i < scores.RowCount; i++) {
                 var sample = i / blockSize;
                 var local = i % blockSize;
                 for (uint j = 0; j < scores.ColumnCount; j++) {
-                    if (j / blockSize != sample || j % blockSize > local)
+                    if (j / blockSize != sample || (causal && j % blockSize > local))
                         scores[i, j] = CausalMaskValue;
                 }
             }
         }
+
+        /// <summary>
+        /// Causal-only convenience wrapper over <see cref="ApplyMask"/>.
+        /// </summary>
+        /// <param name="scores">Score matrix to mask in place</param>
+        /// <param name="blockSize">Positions per stacked sample; 0 for a single (unstacked) sequence</param>
+        internal static void ApplyCausalMask(IMatrix<float> scores, uint blockSize = 0) => ApplyMask(scores, causal: true, blockSize);
 
         /// <summary>
         /// Forward pass for a single attention head:
@@ -99,6 +113,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         /// <param name="v">Value matrix (seq x headDim), borrowed</param>
         /// <param name="scale">Scaling factor, typically 1 / sqrt(headDim)</param>
         /// <param name="causal">True to mask future positions before the softmax</param>
+        /// <param name="blockSize">Positions per stacked sample; when > 0, samples are isolated from each other (causal or not)</param>
         /// <returns>(attentionWeights, attention) - both owned by the caller. attentionWeights is
         /// (seq x seq); attention is (seq x headDim).</returns>
         internal static (IMatrix<float> AttentionWeights, IMatrix<float> Attention) ForwardHead(
@@ -107,8 +122,8 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             using var kT = k.Transpose();
             using var scores = q.Multiply(kT);
             scores.MultiplyInPlace(scale);
-            if (causal)
-                ApplyCausalMask(scores, blockSize);
+            if (causal || blockSize > 0)
+                ApplyMask(scores, causal, blockSize);
 
             var softmaxSegments = scores.SoftmaxPerRow();
             var attentionWeights = lap.CreateMatrix(scores.RowCount, scores.ColumnCount, (i, j) => softmaxSegments[i][j]);

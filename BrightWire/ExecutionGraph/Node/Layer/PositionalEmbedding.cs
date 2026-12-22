@@ -85,6 +85,8 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
             var input = signal.GetMatrix();
+            if (input.ColumnCount != _dModel)
+                throw new ArgumentException($"PositionalEmbedding expected a {_dModel}-column signal but received {input.ColumnCount} columns", nameof(signal));
             var rows = input.RowCount;
 
             // Tile the table across stacked samples: a non-sequential mini-batch stacks (samples x block)
@@ -122,16 +124,16 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
         public override void WriteTo(BinaryWriter writer)
         {
-            writer.Write((int)_blockSize);
-            writer.Write((int)_dModel);
+            writer.Write(_blockSize);
+            writer.Write(_dModel);
             _table.WriteTo(writer);
         }
 
         public override void ReadFrom(GraphFactory factory, BinaryReader reader)
         {
             _lap = factory.LinearAlgebraProvider;
-            _blockSize = (uint)reader.ReadInt32();
-            _dModel = (uint)reader.ReadInt32();
+            _blockSize = reader.ReadUInt32();
+            _dModel = reader.ReadUInt32();
 
             var table = factory.Context.ReadMatrixFrom(reader);
             if (_table == null)

@@ -1830,12 +1830,27 @@
             <param name="parts">Matrices to concatenate; all must have the same row count</param>
             <returns>A new matrix owned by the caller</returns>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ApplyCausalMask(BrightData.IMatrix{System.Single},System.UInt32)">
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ApplyMask(BrightData.IMatrix{System.Single},System.Boolean,System.UInt32)">
             <summary>
-            Applies a causal mask to a score matrix: every position (i, j) with j &gt; i is set to
-            <see cref="F:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.CausalMaskValue"/> so that softmax produces zero attention weight on future positions.
+            Applies a mask to a score matrix. With <paramref name="blockSize"/> == 0 the mask is global:
+            every position (i, j) with j > i is set to <see cref="F:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.CausalMaskValue"/> when
+            <paramref name="causal"/> (softmax then produces zero attention weight on future positions).
+            With <paramref name="blockSize"/> > 0 the mask is block-diagonal: positions in different
+            stacked samples (i / blockSize != j / blockSize) are always masked - sample isolation applies
+            whether or not the attention is causal, so a non-causal encoder over a stacked mini-batch
+            still never attends across sample boundaries. Within a sample, positions after i are masked
+            only when <paramref name="causal"/> is true.
             </summary>
             <param name="scores">Score matrix to mask in place</param>
+            <param name="causal">True to also mask future positions within each sample</param>
+            <param name="blockSize">Positions per stacked sample; 0 for a single (unstacked) sequence</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ApplyCausalMask(BrightData.IMatrix{System.Single},System.UInt32)">
+            <summary>
+            Causal-only convenience wrapper over <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ApplyMask(BrightData.IMatrix{System.Single},System.Boolean,System.UInt32)"/>.
+            </summary>
+            <param name="scores">Score matrix to mask in place</param>
+            <param name="blockSize">Positions per stacked sample; 0 for a single (unstacked) sequence</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.Boolean,System.UInt32)">
             <summary>
@@ -1849,6 +1864,7 @@
             <param name="v">Value matrix (seq x headDim), borrowed</param>
             <param name="scale">Scaling factor, typically 1 / sqrt(headDim)</param>
             <param name="causal">True to mask future positions before the softmax</param>
+            <param name="blockSize">Positions per stacked sample; when > 0, samples are isolated from each other (causal or not)</param>
             <returns>(attentionWeights, attention) - both owned by the caller. attentionWeights is
             (seq x seq); attention is (seq x headDim).</returns>
         </member>
@@ -2138,9 +2154,9 @@
             <remarks>
             Backpropagation order is enforced by graph topology: the add node sits downstream of the capture
             node, so its backprop always runs before the capture node's - the stash is populated before it is
-            consumed. The stashed clone is owned by the capture node's backprop (which disposes it); the forward
-            stash is owned by the context data list. See <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness
-            requirement.
+            consumed. Both stashes are consumed exactly once via <see cref="M:BrightWire.IGraphContext.TakeData(System.String)"/> (which
+            removes the entry from the context) and then disposed by the consumer. See
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness requirement.
             </remarks>
         </member>
         <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualAdd.#ctor(System.String,System.String)">
@@ -2153,9 +2169,9 @@
             <remarks>
             Backpropagation order is enforced by graph topology: the add node sits downstream of the capture
             node, so its backprop always runs before the capture node's - the stash is populated before it is
-            consumed. The stashed clone is owned by the capture node's backprop (which disposes it); the forward
-            stash is owned by the context data list. See <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness
-            requirement.
+            consumed. Both stashes are consumed exactly once via <see cref="M:BrightWire.IGraphContext.TakeData(System.String)"/> (which
+            removes the entry from the context) and then disposed by the consumer. See
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness requirement.
             </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture">
@@ -2169,9 +2185,10 @@
             <remarks>
             The slot string is the only persisted state and is used as the context-data key, so slot names must
             be unique per block instance (multi-block stacking with a shared slot would corrupt each other's
-            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. The
-            stashed error is consumed (and disposed) by this node's backprop; the forward stash is owned by the
-            context data list for the life of the sequence (the "hidden-forward" convention).
+            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. Both
+            stashes are consumed exactly once via <see cref="M:BrightWire.IGraphContext.TakeData(System.String)"/> (which removes the entry
+            from the context) and disposed by the consumer - the paired add node for the forward stash, this
+            node's backprop for the error stash.
             </remarks>
         </member>
         <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture.#ctor(System.String,System.String)">
@@ -2185,9 +2202,10 @@
             <remarks>
             The slot string is the only persisted state and is used as the context-data key, so slot names must
             be unique per block instance (multi-block stacking with a shared slot would corrupt each other's
-            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. The
-            stashed error is consumed (and disposed) by this node's backprop; the forward stash is owned by the
-            context data list for the life of the sequence (the "hidden-forward" convention).
+            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. Both
+            stashes are consumed exactly once via <see cref="M:BrightWire.IGraphContext.TakeData(System.String)"/> (which removes the entry
+            from the context) and disposed by the consumer - the paired add node for the forward stash, this
+            node's backprop for the error stash.
             </remarks>
         </member>
         <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture.ForwardType(System.String)">
@@ -3854,6 +3872,17 @@
             </summary>
             <param name="type">Data type</param>
             <returns></returns>
+        </member>
+        <member name="M:BrightWire.IGraphContext.TakeData(System.String)">
+            <summary>
+            Retrieves and removes the most recently stored sequence specific data of the given type
+            (the entry <see cref="M:BrightWire.IGraphContext.GetData(System.String)"/> would return last). Used by consumers that own a stash
+            exactly once - e.g. the residual capture/add pair - so a consumed stash is not left behind
+            in the context and cannot be re-read (or disposed twice) by a later execution of the same
+            slot. Returns null when no entry of the type is stored.
+            </summary>
+            <param name="type">Data type</param>
+            <returns>The removed entry, or null</returns>
         </member>
         <member name="T:BrightWire.ICreateGraphContext">
             <summary>

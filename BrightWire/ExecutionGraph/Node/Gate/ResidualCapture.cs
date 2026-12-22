@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 
 namespace BrightWire.ExecutionGraph.Node.Gate
 {
@@ -14,9 +13,10 @@ namespace BrightWire.ExecutionGraph.Node.Gate
     /// <remarks>
     /// The slot string is the only persisted state and is used as the context-data key, so slot names must
     /// be unique per block instance (multi-block stacking with a shared slot would corrupt each other's
-    /// stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. The
-    /// stashed error is consumed (and disposed) by this node's backprop; the forward stash is owned by the
-    /// context data list for the life of the sequence (the "hidden-forward" convention).
+    /// stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. Both
+    /// stashes are consumed exactly once via <see cref="IGraphContext.TakeData"/> (which removes the entry
+    /// from the context) and disposed by the consumer - the paired add node for the forward stash, this
+    /// node's backprop for the error stash.
     /// </remarks>
     internal class ResidualCapture(string slot, string? name = null) : NodeBase(name)
     {
@@ -38,19 +38,16 @@ namespace BrightWire.ExecutionGraph.Node.Gate
             {
                 var fBranch = errorSignal.GetMatrix();
 
-                // The paired add node (downstream, backpropagated first) stashed the raw output error under
-                // the slot. The type key already embeds the slot (unique per block instance), so there is
-                // exactly one entry - no name filter needed. LastOrDefault (not FirstOrDefault) so that, if
-                // the sequential multi-step fallback ever accumulates several entries under one slot, we
-                // consume the *current* position's stash rather than the oldest. If present, add it to the
-                // passing f-branch error to form the full residual input gradient, then dispose the stash.
-                var stashed = context.GetData(ResidualCapture.ErrorType(_source._slot))
-                    .Select(d => d.Data)
-                    .LastOrDefault();
-                if (stashed is null)
+                // The paired add node (downstream, backpropagated first) stashed the raw output error
+                // under the slot. TakeData removes the most recent entry, so the stash is consumed
+                // exactly once - a second backprop for the same slot finds nothing rather than
+                // re-adding a disposed error. If present, add it to the passing f-branch error to
+                // form the full residual input gradient, then dispose the stash.
+                var entry = context.TakeData(ResidualCapture.ErrorType(_source._slot));
+                if (entry is null)
                     return errorSignal;
 
-                var raw = stashed.GetMatrix();
+                var raw = entry.Value.Data.GetMatrix();
                 var combined = fBranch.Clone();
                 combined.AddInPlace(raw);
                 // the stashed error was a clone owned by this node's backprop - release it once consumed

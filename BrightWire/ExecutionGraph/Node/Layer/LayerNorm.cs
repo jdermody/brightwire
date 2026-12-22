@@ -146,6 +146,8 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
         {
             var input = signal.GetMatrix();
+            if (input.ColumnCount != _dModel)
+                throw new ArgumentException($"LayerNorm expected a {_dModel}-column signal but received {input.ColumnCount} columns", nameof(signal));
             var lap = _lap;
             var rows = input.RowCount;
             var d = input.ColumnCount;
@@ -210,7 +212,7 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
         public override void WriteTo(BinaryWriter writer)
         {
-            writer.Write((int)_dModel);
+            writer.Write(_dModel);
             _gain.WriteTo(writer);
             _bias.WriteTo(writer);
         }
@@ -218,7 +220,7 @@ namespace BrightWire.ExecutionGraph.Node.Layer
         public override void ReadFrom(GraphFactory factory, BinaryReader reader)
         {
             _lap = factory.LinearAlgebraProvider;
-            _dModel = (uint)reader.ReadInt32();
+            _dModel = reader.ReadUInt32();
 
             var gain = factory.Context.ReadMatrixFrom(reader);
             if (_gain == null)
