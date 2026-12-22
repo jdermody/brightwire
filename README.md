@@ -64,6 +64,7 @@ Install-Package BrightData.Cuda
 * Gaussian, Xavier and Identity weight initialisation
 * Cross Entropy, Quadratic and Binary cost functions
 * Momentum, NesterovMomentum, Adagrad, RMSprop and Adam gradient descent optimisations
+* Self attention
 
 ### Bayesian
 * Naive Bayes
