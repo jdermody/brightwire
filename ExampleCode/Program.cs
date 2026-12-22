@@ -49,8 +49,6 @@ namespace ExampleCode
             //await IntegerAddition(context, useMkl);
             //await ReberPrediction(context, useMkl);
             //await OneToMany(context, useMkl);
-            //await ManyToOne(context, useMkl);
-            await SequenceToSequence(context, useMkl);
             //await StockData(context, useMkl, useCuda);
             //await PredictBicyclesWithNeuralNetwork(context, useMkl);
             //await MultiLabelSingleClassifier(context, useMkl);
@@ -59,6 +57,8 @@ namespace ExampleCode
             //await MnistConvolutional(context, useMkl, useCuda);
             //await TrainIncomePrediction(context, useMkl);
             //await SentimentClassification(context, useMkl);
+            await Transformer(context, useMkl);
+            //await SequenceToSequence(context, useMkl);
         }
 
         static void Start(BrightDataContext context, bool useMkl, bool useCuda = false, [CallerMemberName]string title = "")
@@ -221,6 +221,13 @@ namespace ExampleCode
             Start(context, useMkl);
             using var sequences = await context.SequenceToSequence();
             await sequences.TrainSequenceToSequence();
+        }
+
+        static async Task Transformer(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            var trainer = new TransformerTrainer(context);
+            await trainer.Train();
         }
 
         //static void SimpleLinearTest(BrightDataContext context)

@@ -518,9 +518,108 @@ namespace BrightWire.ExecutionGraph
         /// <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
         /// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
         /// <param name="name">Optional name to give the node</param>
-        public WireBuilder AddMultiHeadSelfAttention(uint numHeads, bool causal = true, string? name = null)
+        public WireBuilder AddMultiHeadSelfAttention(uint numHeads, bool causal = true, uint blockSize = 0, string? name = null)
         {
-            SetNode(_factory.CreateMultiHeadSelfAttention(CurrentSize, numHeads, causal, name));
+            SetNode(_factory.CreateMultiHeadSelfAttention(CurrentSize, numHeads, causal, blockSize, name));
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a layer normalisation layer (per-row normalisation with learned gain/bias). The model dimension
+        /// is preserved, so this can be chained directly into further layers without a size change.
+        /// </summary>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddLayerNorm(string? name = null)
+        {
+            SetNode(_factory.CreateLayerNorm(CurrentSize, name));
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a learned positional embedding: a <c>blockSize x dModel</c> table added element-wise to the
+        /// signal. The model dimension is the current size; <paramref name="blockSize"/> is the sequence
+        /// length and must be supplied explicitly. Size-preserving.
+        /// </summary>
+        /// <param name="blockSize">Sequence length (number of positions)</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddPositionalEmbedding(uint blockSize, string? name = null)
+        {
+            SetNode(_factory.CreatePositionalEmbedding(blockSize, CurrentSize, name));
+            return this;
+        }
+
+        /// <summary>
+        /// Adds a GELU activation. Size-preserving.
+        /// </summary>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddGelu(string? name = null)
+        {
+            SetNode(_factory.GeluActivation(name));
+            return this;
+        }
+
+        /// <summary>
+        /// Composes a full pre-LN transformer block:
+        /// <c>ResidualCapture → LayerNorm → MHA → ResidualAdd → ResidualCapture → LayerNorm → FFN(4d) → GELU → FFN(d) → ResidualAdd → LayerNorm</c>.
+        /// The final LayerNorm (nanoGPT's <c>lnf</c>) normalises the block output before it reaches the
+        /// unembedding. Size-preserving (the signal width is unchanged).
+        /// </summary>
+        /// <remarks>
+        /// When composing <b>multiple</b> blocks in one graph, pass a distinct <paramref name="name"/> for each:
+        /// the residual capture/add pair keys its forward stash by the slot <c>{name}/attn</c> and
+        /// <c>{name}/ffn</c>, so two default-named blocks would silently share those context keys (the exact
+        /// collision the residual pair is designed to avoid). A single block is safe with the default name.
+        /// </remarks>
+        /// <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
+        /// <param name="ffnMultiplier">FFN hidden-layer multiplier (default 4, i.e. 4·dModel)</param>
+        /// <param name="causal">True (default) for causal (decoder) attention</param>
+        /// <param name="blockSize">Positions per sample; when causal and > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries</param>
+        /// <param name="name">Base name prefix for the nodes in this block (must be unique per block when stacking)</param>
+        public WireBuilder AddTransformerBlock(uint numHeads, uint ffnMultiplier = 4, bool causal = true, uint blockSize = 0, string? name = null)
+        {
+            var d = CurrentSize;
+            var prefix = name ?? "block";
+            var attnSlot = $"{prefix}/attn";
+            var ffnSlot = $"{prefix}/ffn";
+
+            AddResidualCapture(attnSlot, $"{prefix}_attn_cap");
+            AddLayerNorm($"{prefix}_ln1");
+            AddMultiHeadSelfAttention(numHeads, causal, blockSize, $"{prefix}_mha");
+            AddResidualAdd(attnSlot, $"{prefix}_attn_add");
+
+            AddResidualCapture(ffnSlot, $"{prefix}_ffn_cap");
+            AddLayerNorm($"{prefix}_ln2");
+            AddFeedForward(ffnMultiplier * d, $"{prefix}_ffn_up");
+            AddGelu($"{prefix}_gelu");
+            AddFeedForward(d, $"{prefix}_ffn_down");
+            AddResidualAdd(ffnSlot, $"{prefix}_ffn_add");
+
+            AddLayerNorm($"{prefix}_lnf");
+            return this;
+        }
+
+        /// <summary>
+        /// Adds the first half of a residual (skip) connection. The signal is stashed under the slot and
+        /// passed through unchanged; pair with <see cref="AddResidualAdd"/> after the branch to form
+        /// <c>x + f(x)</c>. Size-preserving.
+        /// </summary>
+        /// <param name="slot">Slot name; must be unique per block instance</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddResidualCapture(string slot, string? name = null)
+        {
+            SetNode(_factory.CreateResidualCapture(slot, name));
+            return this;
+        }
+
+        /// <summary>
+        /// Adds the second half of a residual (skip) connection: outputs <c>signal + stashed</c> where the
+        /// stashed signal was captured by the paired <see cref="AddResidualCapture"/>. Size-preserving.
+        /// </summary>
+        /// <param name="slot">Slot name; must match the paired capture</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddResidualAdd(string slot, string? name = null)
+        {
+            SetNode(_factory.CreateResidualAdd(slot, name));
             return this;
         }
 

@@ -33,6 +33,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         LinearAlgebraProvider<float> _lap;
         uint _dModel, _numHeads, _headDim;
         bool _causal;
+        uint _blockSize;
         IMatrix<float> _Wq, _Wk, _Wv, _Wo;
         IGradientDescentOptimisation _updaterQ, _updaterK, _updaterV, _updaterO;
 
@@ -138,6 +139,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             IWeightInitialisation weightInit,
             Func<IMatrix<float>, IGradientDescentOptimisation> updater,
             bool causal = true,
+            uint blockSize = 0,
             string? name = null,
             string? id = null)
             : base(name, id)
@@ -152,6 +154,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             _numHeads = numHeads;
             _headDim = dModel / numHeads;
             _causal = causal;
+            _blockSize = blockSize;
 
             // Projections are (dModel x dModel), applied as input.Multiply(weight)
             _Wq = weightInit.CreateWeight(dModel, dModel);
@@ -169,6 +172,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         public uint NumHeads => _numHeads;
         public uint HeadDim => _headDim;
         public bool IsCausal => _causal;
+        public uint BlockSize => _blockSize;
 
         public override (NodeBase FromNode, IGraphData Output, Func<IBackpropagate>? BackProp) ForwardSingleStep(
             IGraphData signal, uint channel, IGraphContext context, NodeBase? source)
@@ -192,7 +196,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 headQ[h] = AttentionMath.SliceColumns(_lap, Q, start, _headDim);
                 headK[h] = AttentionMath.SliceColumns(_lap, K, start, _headDim);
                 headV[h] = AttentionMath.SliceColumns(_lap, V, start, _headDim);
-                var (weights, attention) = AttentionMath.ForwardHead(_lap, headQ[h], headK[h], headV[h], scale, _causal);
+                var (weights, attention) = AttentionMath.ForwardHead(_lap, headQ[h], headK[h], headV[h], scale, _causal, _blockSize);
                 headWeights[h] = weights;
                 headAttention[h] = attention;
             }
@@ -258,6 +262,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             writer.Write((int)_dModel);
             writer.Write((int)_numHeads);
             writer.Write(_causal);
+            writer.Write((int)_blockSize);
             _Wq.WriteTo(writer);
             _Wk.WriteTo(writer);
             _Wv.WriteTo(writer);
@@ -277,6 +282,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             _numHeads = numHeads;
             _headDim = dModel / numHeads;
             _causal = causal;
+            _blockSize = reader.ReadUInt32();
 
             var wq = factory.Context.ReadMatrixFrom(reader);
             var wk = factory.Context.ReadMatrixFrom(reader);

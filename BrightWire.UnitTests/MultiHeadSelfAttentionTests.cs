@@ -39,7 +39,7 @@ namespace BrightWire.UnitTests
         }
 
         NodeBase CreateMultiHead(uint dModel = 8, uint numHeads = 2, bool causal = true, (int Call, uint Row, uint Col, float Delta)? perturbation = null) =>
-            new MultiHeadSelfAttention(_cpu, dModel, numHeads, new DeterministicWeightInit(_cpu, perturbation), _factory.CreateWeightUpdater, causal, "mha");
+            new MultiHeadSelfAttention(_cpu, dModel, numHeads, new DeterministicWeightInit(_cpu, perturbation), _factory.CreateWeightUpdater, causal, name: "mha");
 
         NodeBase CreateSelf(uint inputSize = 8, uint attentionSize = 8, (int Call, uint Row, uint Col, float Delta)? perturbation = null) =>
             new SelfAttention(_cpu, inputSize, attentionSize, new DeterministicWeightInit(_cpu, perturbation), _factory.CreateWeightUpdater, "sa");
@@ -134,6 +134,62 @@ namespace BrightWire.UnitTests
                 }
             }
             row0Changed.Should().BeTrue("non-causal attention must let position 0 see the perturbed row");
+        }
+
+        [Fact]
+        public void BlockDiagonalMaskPreventsCrossSampleLeakage()
+        {
+            const uint blockSize = 4, dModel = 8, numHeads = 2;
+
+            // Two distinct samples built deterministically
+            var sampleA = _cpu.CreateMatrix(blockSize, dModel, (i, j) => 0.05f * (i + 1) * (j + 2));
+            var sampleB = _cpu.CreateMatrix(blockSize, dModel, (i, j) => 0.07f * (i + 3) * (j + 5));
+
+            // Stacked: A on top, B below (2*blockSize rows total)
+            var stacked = _cpu.CreateMatrix(blockSize * 2, dModel, (i, j) =>
+                i < blockSize ? sampleA[i, j] : sampleB[i - blockSize, j]);
+
+            MultiHeadSelfAttention BlockMasked(uint bs) =>
+                new MultiHeadSelfAttention(_cpu, dModel, numHeads, new DeterministicWeightInit(_cpu), _factory.CreateWeightUpdater, causal: true, bs, "mha");
+            MultiHeadSelfAttention GlobalMasked() =>
+                new MultiHeadSelfAttention(_cpu, dModel, numHeads, new DeterministicWeightInit(_cpu), _factory.CreateWeightUpdater, causal: true, 0, "mha");
+
+            // With the block-diagonal mask, sample A's output rows must be identical whether A is
+            // processed alone or stacked with B (B is after A, so even a global mask wouldn't let A see B,
+            // but B's rows still exist in the score matrix and a buggy mask could leak).
+            var alone = Forward(BlockMasked(blockSize), sampleA);
+            var stackedOut = Forward(BlockMasked(blockSize), stacked);
+
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    alone[i, j].Should().BeApproximately(stackedOut[i, j], 1e-5f,
+                        $"sample A row {i} must be identical alone vs stacked (block-diagonal mask isolates samples)");
+
+            // Now stack B on top, A below. With a GLOBAL causal mask, A's rows (blockSize..2*blockSize-1)
+            // can attend to B's rows (0..blockSize-1) because they are "earlier" globally. With the
+            // block-diagonal mask they cannot. So the global-mask output for A must differ from alone.
+            var baStacked = _cpu.CreateMatrix(blockSize * 2, dModel, (i, j) =>
+                i < blockSize ? sampleB[i, j] : sampleA[i - blockSize, j]);
+
+            var globalOut = Forward(GlobalMasked(), baStacked);
+            var blockOut = Forward(BlockMasked(blockSize), baStacked);
+
+            // Block-diagonal: A's rows in the stacked output must still match alone
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    alone[i, j].Should().BeApproximately(blockOut[blockSize + i, j], 1e-5f,
+                        $"block-diagonal: sample A row {i} must be isolated even when B precedes it in the stack");
+
+            // Global: A's rows must differ from alone (B leaks into A's attention)
+            var leaked = false;
+            for (uint i = 0; i < blockSize && !leaked; i++)
+                for (uint j = 0; j < dModel; j++) {
+                    if (Math.Abs(alone[i, j] - globalOut[blockSize + i, j]) > 1e-3f) {
+                        leaked = true;
+                        break;
+                    }
+                }
+            leaked.Should().BeTrue("global causal mask must let a later sample attend to an earlier one (confirming the block-diagonal mask is what provides isolation)");
         }
 
         [Fact]

@@ -11,6 +11,7 @@ namespace BrightWire.UnitTests.Helper
     internal class TestingContext : IGraphContext
     {
         public List<(ExecutionHistory, IBackpropagate)> Forward { get; } = [];
+        readonly Dictionary<string, List<(string Name, IGraphData Data)>> _namedData = [];
 
 #pragma warning disable 8618
         public TestingContext(LinearAlgebraProvider<float> lap)
@@ -65,12 +66,16 @@ namespace BrightWire.UnitTests.Helper
 
         public void SetData(string name, string type, IGraphData data)
         {
-            throw new NotImplementedException();
+            if (!_namedData.TryGetValue(type, out var list))
+                _namedData.Add(type, list = []);
+            list.Add((name, data));
         }
 
         public IEnumerable<(string Name, IGraphData Data)> GetData(string type)
         {
-            throw new NotImplementedException();
+            if (_namedData.TryGetValue(type, out var ret))
+                return ret;
+            return [];
         }
     }
 }

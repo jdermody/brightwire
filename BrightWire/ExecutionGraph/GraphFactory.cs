@@ -301,11 +301,51 @@ namespace BrightWire.ExecutionGraph
 		/// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
 		/// <param name="name">Optional name to give the node</param>
 		/// <returns></returns>
-		public NodeBase CreateMultiHeadSelfAttention(uint dModel, uint numHeads, bool causal = true, string? name = null)
+		public NodeBase CreateMultiHeadSelfAttention(uint dModel, uint numHeads, bool causal = true, uint blockSize = 0, string? name = null)
 		{
 			var weightInit = GetWeightInitialisation();
-			return new Node.Attention.MultiHeadSelfAttention(LinearAlgebraProvider, dModel, numHeads, weightInit, CreateWeightUpdater, causal, name);
+			return new Node.Attention.MultiHeadSelfAttention(LinearAlgebraProvider, dModel, numHeads, weightInit, CreateWeightUpdater, causal, blockSize, name);
 		}
+
+		/// <summary>
+		/// Creates a layer normalisation node (per-row normalisation with learned gain/bias, identity initialised)
+		/// </summary>
+		/// <param name="dModel">Feature dimension (the signal's column count)</param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreateLayerNorm(uint dModel, string? name = null)
+		{
+			return new Node.Layer.LayerNorm(LinearAlgebraProvider, dModel, CreateWeightUpdater, name);
+		}
+
+		/// <summary>
+		/// Creates a learned positional embedding node (a <c>blockSize x dModel</c> table added element-wise)
+		/// </summary>
+		/// <param name="blockSize">Sequence length (number of positions in the table)</param>
+		/// <param name="dModel">Feature dimension (the signal's column count)</param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreatePositionalEmbedding(uint blockSize, uint dModel, string? name = null)
+		{
+			var weightInit = GetWeightInitialisation();
+			return new Node.Layer.PositionalEmbedding(LinearAlgebraProvider, blockSize, dModel, weightInit, CreateWeightUpdater, name);
+		}
+
+		/// <summary>
+		/// Creates the first half of a residual (skip) connection: stashes the signal and passes it through
+		/// </summary>
+		/// <param name="slot">Slot name; must be unique per block instance</param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreateResidualCapture(string slot, string? name = null) => new Node.Gate.ResidualCapture(slot, name);
+
+		/// <summary>
+		/// Creates the second half of a residual (skip) connection: adds the stashed signal to the input
+		/// </summary>
+		/// <param name="slot">Slot name; must match the paired <see cref="CreateResidualCapture"/></param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreateResidualAdd(string slot, string? name = null) => new Node.Gate.ResidualAdd(slot, name);
 
 		/// <summary>
 		/// Creates a new drop connect layer (a feed forward layer with drop out applied to the weights)

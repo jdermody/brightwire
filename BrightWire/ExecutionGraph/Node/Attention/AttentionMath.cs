@@ -65,11 +65,26 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         /// <see cref="CausalMaskValue"/> so that softmax produces zero attention weight on future positions.
         /// </summary>
         /// <param name="scores">Score matrix to mask in place</param>
-        internal static void ApplyCausalMask(IMatrix<float> scores)
+        internal static void ApplyCausalMask(IMatrix<float> scores, uint blockSize = 0)
         {
+            if (blockSize == 0) {
+                for (uint i = 0; i < scores.RowCount; i++) {
+                    for (uint j = i + 1; j < scores.ColumnCount; j++)
+                        scores[i, j] = CausalMaskValue;
+                }
+                return;
+            }
+
+            // Block-diagonal: position (i, j) is valid only if i and j are in the same sample
+            // (i / blockSize == j / blockSize) AND j is not after i within that sample
+            // (j % blockSize <= i % blockSize). Everything else is masked.
             for (uint i = 0; i < scores.RowCount; i++) {
-                for (uint j = i + 1; j < scores.ColumnCount; j++)
-                    scores[i, j] = CausalMaskValue;
+                var sample = i / blockSize;
+                var local = i % blockSize;
+                for (uint j = 0; j < scores.ColumnCount; j++) {
+                    if (j / blockSize != sample || j % blockSize > local)
+                        scores[i, j] = CausalMaskValue;
+                }
             }
         }
 
@@ -87,13 +102,13 @@ namespace BrightWire.ExecutionGraph.Node.Attention
         /// <returns>(attentionWeights, attention) - both owned by the caller. attentionWeights is
         /// (seq x seq); attention is (seq x headDim).</returns>
         internal static (IMatrix<float> AttentionWeights, IMatrix<float> Attention) ForwardHead(
-            LinearAlgebraProvider<float> lap, IMatrix<float> q, IMatrix<float> k, IMatrix<float> v, float scale, bool causal)
+            LinearAlgebraProvider<float> lap, IMatrix<float> q, IMatrix<float> k, IMatrix<float> v, float scale, bool causal, uint blockSize = 0)
         {
             using var kT = k.Transpose();
             using var scores = q.Multiply(kT);
             scores.MultiplyInPlace(scale);
             if (causal)
-                ApplyCausalMask(scores);
+                ApplyCausalMask(scores, blockSize);
 
             var softmaxSegments = scores.SoftmaxPerRow();
             var attentionWeights = lap.CreateMatrix(scores.RowCount, scores.ColumnCount, (i, j) => softmaxSegments[i][j]);

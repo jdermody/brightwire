@@ -193,6 +193,12 @@
         <member name="M:BrightData.Cuda.CudaLinearAlgebraProvider.LeakyRelu(BrightData.IReadOnlyNumericSegment{System.Single})">
             <inheritdoc />
         </member>
+        <member name="M:BrightData.Cuda.CudaLinearAlgebraProvider.Gelu(BrightData.IReadOnlyNumericSegment{System.Single})">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.Cuda.CudaLinearAlgebraProvider.GeluDerivative(BrightData.IReadOnlyNumericSegment{System.Single})">
+            <inheritdoc />
+        </member>
         <member name="M:BrightData.Cuda.CudaLinearAlgebraProvider.Softmax(BrightData.IReadOnlyNumericSegment{System.Single})">
             <inheritdoc />
         </member>

@@ -152,6 +152,18 @@
             Saves the current graph signal into named memory
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Activation.Gelu">
+            <summary>
+            GELU (Gaussian Error Linear Unit) activation
+            https://arxiv.org/abs/1606.08415
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Activation.Gelu.#ctor(System.String)">
+            <summary>
+            GELU (Gaussian Error Linear Unit) activation
+            https://arxiv.org/abs/1606.08415
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Activation.LeakyRelu">
             <summary>
             Leaky RELU activation
@@ -860,6 +872,49 @@
             <param name="name">Optional name to give the node</param>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateMultiHeadSelfAttention(System.UInt32,System.UInt32,System.Boolean,System.UInt32,System.String)">
+            <summary>
+            Creates a multi-head self-attention layer (GPT/Transformer-style) with optional causal masking
+            </summary>
+            <param name="dModel">Model dimension; must be divisible by numHeads</param>
+            <param name="numHeads">Number of attention heads</param>
+            <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateLayerNorm(System.UInt32,System.String)">
+            <summary>
+            Creates a layer normalisation node (per-row normalisation with learned gain/bias, identity initialised)
+            </summary>
+            <param name="dModel">Feature dimension (the signal's column count)</param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreatePositionalEmbedding(System.UInt32,System.UInt32,System.String)">
+            <summary>
+            Creates a learned positional embedding node (a <c>blockSize x dModel</c> table added element-wise)
+            </summary>
+            <param name="blockSize">Sequence length (number of positions in the table)</param>
+            <param name="dModel">Feature dimension (the signal's column count)</param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateResidualCapture(System.String,System.String)">
+            <summary>
+            Creates the first half of a residual (skip) connection: stashes the signal and passes it through
+            </summary>
+            <param name="slot">Slot name; must be unique per block instance</param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateResidualAdd(System.String,System.String)">
+            <summary>
+            Creates the second half of a residual (skip) connection: adds the stashed signal to the input
+            </summary>
+            <param name="slot">Slot name; must match the paired <see cref="M:BrightWire.ExecutionGraph.GraphFactory.CreateResidualCapture(System.String,System.String)"/></param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
         <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateDropConnect(System.Single,System.UInt32,System.UInt32,System.String)">
             <summary>
             Creates a new drop connect layer (a feed forward layer with drop out applied to the weights)
@@ -1137,6 +1192,12 @@
         <member name="M:BrightWire.ExecutionGraph.GraphFactory.ReluActivation(System.String)">
             <summary>
             Creates a new relu activation layer
+            </summary>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.GeluActivation(System.String)">
+            <summary>
+            Creates a new gelu activation layer
             </summary>
             <param name="name">Optional name to give the node</param>
         </member>
@@ -1731,6 +1792,123 @@
             The channel to send the signal on
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Attention.AttentionMath">
+            <summary>
+            Shared scaled dot-product attention mathematics used by <see cref="T:BrightWire.ExecutionGraph.Node.Attention.SelfAttention"/> and
+            <see cref="T:BrightWire.ExecutionGraph.Node.Attention.MultiHeadSelfAttention"/>. All matrices returned by this class are owned by the caller
+            (and must be disposed) unless documented otherwise; input matrices are borrowed.
+            </summary>
+            <remarks>
+            Matrix layout conventions (consistent with FeedForward): projections are stored as
+            (inputSize x outputSize) matrices and applied as input.Multiply(weight).
+            </remarks>
+        </member>
+        <member name="F:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.CausalMaskValue">
+            <summary>
+            Value written to causally masked score positions. Large enough that softmax (which subtracts the
+            row maximum before exponentiating) underflows it to exactly zero, yet finite so no NaNs can be
+            produced by downstream arithmetic. The diagonal is never masked, so every row always has at
+            least one finite score.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.SliceColumns(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},System.UInt32,System.UInt32)">
+            <summary>
+            Extracts a contiguous block of columns as a new matrix (a copy).
+            </summary>
+            <param name="lap">Linear algebra provider used to create the result</param>
+            <param name="source">Matrix to slice</param>
+            <param name="start">Index of the first column to copy</param>
+            <param name="width">Number of columns to copy</param>
+            <returns>A new (source.RowCount x width) matrix owned by the caller</returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ConcatColumns(BrightData.IMatrix{System.Single}[])">
+            <summary>
+            Concatenates matrices column-wise (left to right), the inverse of repeated <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.SliceColumns(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},System.UInt32,System.UInt32)"/>.
+            The parts are consumed: every input is disposed and the returned matrix is owned by the caller.
+            A single part is returned as-is (it becomes the result rather than being disposed).
+            </summary>
+            <param name="parts">Matrices to concatenate; all must have the same row count</param>
+            <returns>A new matrix owned by the caller</returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ApplyCausalMask(BrightData.IMatrix{System.Single},System.UInt32)">
+            <summary>
+            Applies a causal mask to a score matrix: every position (i, j) with j &gt; i is set to
+            <see cref="F:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.CausalMaskValue"/> so that softmax produces zero attention weight on future positions.
+            </summary>
+            <param name="scores">Score matrix to mask in place</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.Boolean,System.UInt32)">
+            <summary>
+            Forward pass for a single attention head:
+            scores = (Q * K^T) * scale, optionally causally masked, weights = softmax(scores) per row,
+            attention = weights * V.
+            </summary>
+            <param name="lap">Linear algebra provider</param>
+            <param name="q">Query matrix (seq x headDim), borrowed</param>
+            <param name="k">Key matrix (seq x headDim), borrowed</param>
+            <param name="v">Value matrix (seq x headDim), borrowed</param>
+            <param name="scale">Scaling factor, typically 1 / sqrt(headDim)</param>
+            <param name="causal">True to mask future positions before the softmax</param>
+            <returns>(attentionWeights, attention) - both owned by the caller. attentionWeights is
+            (seq x seq); attention is (seq x headDim).</returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)">
+            <summary>
+            Backward pass for a single attention head. Given the gradient with respect to the head's attention
+            output, computes the gradients with respect to Q, K and V using the softmax Jacobian:
+            d_scores = weights * (d_weights - rowSums(weights * d_weights)) * scale.
+            Positions with zero attention weight (including causally masked ones) automatically receive zero
+            gradient, so no special-casing of the mask is required here.
+            </summary>
+            <param name="dAttention">Gradient with respect to the attention output (seq x headDim), borrowed</param>
+            <param name="attentionWeights">Softmax weights produced by <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.Boolean,System.UInt32)"/> (seq x seq), borrowed</param>
+            <param name="q">Query matrix (seq x headDim), borrowed</param>
+            <param name="k">Key matrix (seq x headDim), borrowed</param>
+            <param name="v">Value matrix (seq x headDim), borrowed</param>
+            <param name="scale">Scaling factor used in the forward pass</param>
+            <returns>(dQ, dK, dV) - all owned by the caller, each (seq x headDim)</returns>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Attention.GetAttentionInput">
+            <summary>
+            Gathers encoder hidden states, decoder hidden state and sequence inputs into a single
+            input tensor for attention layers.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.GetAttentionInput.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32,System.UInt32,System.UInt32,System.String,System.String,System.String,System.String)">
+            <summary>
+            Gathers encoder hidden states, decoder hidden state and sequence inputs into a single
+            input tensor for attention layers.
+            </summary>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Attention.MultiHeadSelfAttention">
+             <summary>
+             Multi-head causal self-attention layer (GPT/Transformer-style)
+             https://arxiv.org/abs/1706.03762
+            
+             The model dimension is split into <c>numHeads</c> independent heads of <c>headDim = dModel / numHeads</c>
+             columns each. Projections follow the FeedForward convention: Wq/Wk/Wv/Wo are (dModel x dModel) matrices
+             applied as input.Multiply(weight); head h reads columns [h * headDim, (h + 1) * headDim) of the
+             projected Q/K/V matrices.
+            
+             Forward:
+               Q = X * Wq, K = X * Wk, V = X * Wv
+               per head: scores = (Q_h * K_h^T) / sqrt(headDim), optionally causally masked,
+                         weights = softmax(scores), attention_h = weights * V_h
+               output = Concat(head attentions) * Wo
+             </summary>
+             <remarks>
+             When <c>causal</c> is true (the default, appropriate for decoder-only next-token training), position i
+             only attends to positions j &lt;= i. Masked positions receive zero softmax weight and therefore exactly
+             zero gradient through <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)"/>, so no mask special-casing is needed
+             in the backward pass.
+             </remarks>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Attention.MultiHeadSelfAttention.Backpropagation">
+            <summary>
+            Backpropagation for multi-head self-attention. Head gradients are computed independently through
+            <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)"/> and recombined into full dModel-wide gradients.
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Attention.SelfAttention">
             <summary>
             Single-head scaled dot-product self-attention layer (Transformer-style)
@@ -1743,6 +1921,10 @@
               attention = weights * V
               output = attention * Wo
             </summary>
+            <remarks>
+            Projection matrices follow the FeedForward convention: Wq/Wk/Wv are (inputSize x attentionSize)
+            and Wo is (attentionSize x outputSize), applied as input.Multiply(weight).
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Attention.SelfAttention.Backpropagation">
             <summary>
@@ -1946,6 +2128,78 @@
             Outputs the two input signals multiplied together
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Gate.ResidualAdd">
+            <summary>
+            Second half of the residual (skip) connection pair. Retrieves the signal stashed by the paired
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> node and outputs <c>signal + stashed</c> (never mutating the stashed
+            copy). During backpropagation it stashes a clone of the incoming (raw output) error under the slot
+            for the capture node to consume, then passes the error on unchanged as the f-branch contribution.
+            </summary>
+            <remarks>
+            Backpropagation order is enforced by graph topology: the add node sits downstream of the capture
+            node, so its backprop always runs before the capture node's - the stash is populated before it is
+            consumed. The stashed clone is owned by the capture node's backprop (which disposes it); the forward
+            stash is owned by the context data list. See <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness
+            requirement.
+            </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualAdd.#ctor(System.String,System.String)">
+            <summary>
+            Second half of the residual (skip) connection pair. Retrieves the signal stashed by the paired
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> node and outputs <c>signal + stashed</c> (never mutating the stashed
+            copy). During backpropagation it stashes a clone of the incoming (raw output) error under the slot
+            for the capture node to consume, then passes the error on unchanged as the f-branch contribution.
+            </summary>
+            <remarks>
+            Backpropagation order is enforced by graph topology: the add node sits downstream of the capture
+            node, so its backprop always runs before the capture node's - the stash is populated before it is
+            consumed. The stashed clone is owned by the capture node's backprop (which disposes it); the forward
+            stash is owned by the context data list. See <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture"/> for the slot-uniqueness
+            requirement.
+            </remarks>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture">
+            <summary>
+            First half of the residual (skip) connection pair. Stashes a clone of the incoming signal in
+            per-sequence graph-context data under the given slot, then passes the signal through unchanged.
+            During backpropagation it retrieves the raw output error stashed by the paired
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualAdd"/> node and adds it to the passing (f-branch) error signal, yielding
+            <c>dL/dx = dL/dy + f'(x)^T · dL/dy</c> - the correct two-path residual gradient.
+            </summary>
+            <remarks>
+            The slot string is the only persisted state and is used as the context-data key, so slot names must
+            be unique per block instance (multi-block stacking with a shared slot would corrupt each other's
+            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. The
+            stashed error is consumed (and disposed) by this node's backprop; the forward stash is owned by the
+            context data list for the life of the sequence (the "hidden-forward" convention).
+            </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture.#ctor(System.String,System.String)">
+            <summary>
+            First half of the residual (skip) connection pair. Stashes a clone of the incoming signal in
+            per-sequence graph-context data under the given slot, then passes the signal through unchanged.
+            During backpropagation it retrieves the raw output error stashed by the paired
+            <see cref="T:BrightWire.ExecutionGraph.Node.Gate.ResidualAdd"/> node and adds it to the passing (f-branch) error signal, yielding
+            <c>dL/dx = dL/dy + f'(x)^T · dL/dy</c> - the correct two-path residual gradient.
+            </summary>
+            <remarks>
+            The slot string is the only persisted state and is used as the context-data key, so slot names must
+            be unique per block instance (multi-block stacking with a shared slot would corrupt each other's
+            stashes). Context data is per-sequence, which is exactly the lifetime a residual stash needs. The
+            stashed error is consumed (and disposed) by this node's backprop; the forward stash is owned by the
+            context data list for the life of the sequence (the "hidden-forward" convention).
+            </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture.ForwardType(System.String)">
+            <summary>
+            Context-data type key for the forward signal stash
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Gate.ResidualCapture.ErrorType(System.String)">
+            <summary>
+            Context-data type key for the stashed raw output error
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Gate.SubtractGate">
             <summary>
             Subtracts the second input from the first input
@@ -2098,6 +2352,57 @@
             https://en.wikipedia.org/wiki/Gated_recurrent_unit
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Layer.LayerNorm">
+             <summary>
+             Layer normalisation (per-row / feature-dimension normalisation with learned gain and bias).
+             https://arxiv.org/abs/1607.06450
+             </summary>
+             <remarks>
+             For a <c>(rows x dModel)</c> signal each row is normalised independently:
+               mu_i   = mean_j x[i,j]
+               sigma_i = sqrt( mean_j (x[i,j]-mu_i)^2 + eps )
+               xHat[i,j] = (x[i,j]-mu_i) / sigma_i
+               y[i,j]   = gain[j] * xHat[i,j] + bias[j]
+             with a fixed <c>eps = 1e-5</c> applied in both the forward and backward passes.
+            
+             <para>
+             Gain and bias are stored as <c>1 x dModel</c> matrices (initialised to 1 and 0 respectively, i.e. an
+             identity normalisation) so that <see cref="M:BrightWire.ExecutionGraph.GraphFactory.CreateWeightUpdater(BrightData.IMatrix{System.Single})"/> applies uniformly to both.
+             Errors are routed via <see cref="F:BrightWire.NodeErrorType.Weight"/> (gain) and <see cref="F:BrightWire.NodeErrorType.Bias"/> (bias),
+             mirroring <see cref="T:BrightWire.ExecutionGraph.Node.Layer.FeedForward"/>.
+             </para>
+             <para>
+             <b>Gradient reduction convention:</b> the backprop emits <c>dGain</c> and <c>dBias</c> <b>already summed over
+             rows</b> (not averaged), matching the <c>Convolutional</c> convention rather than <see cref="T:BrightWire.ExecutionGraph.Node.Layer.FeedForward"/>'s
+             per-row mean. <see cref="M:BrightWire.ExecutionGraph.Node.Layer.LayerNorm.ApplyError(BrightWire.NodeErrorType,BrightData.ITensor{System.Single},BrightWire.ILearningContext)"/> hands these straight to the optimiser with no further reduction - a
+             single reduction site. Note a <c>GradientCheck</c> cannot detect a sum-vs-mean convention mismatch (it validates
+             the local Jacobian, where both sides agree); the convention is therefore enforced by code review against this
+             documentation.
+             </para>
+             </remarks>
+        </member>
+        <member name="F:BrightWire.ExecutionGraph.Node.Layer.LayerNorm.Epsilon">
+            <summary>
+            Numerical stabiliser added to the per-row variance before the square root (fixed in forward and backward).
+            </summary>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Layer.LayerNorm.Backpropagation">
+            <summary>
+            Backpropagation for layer normalisation. Caches the normalised input <c>xHat</c> and the per-row
+            reciprocal standard deviation from the forward pass (same ownership pattern as SimpleAttention's cached
+            softmax). Emits <c>dGain</c>/<c>dBias</c> summed over rows and the closed-form input gradient.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Layer.LayerNorm.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32,System.Func{BrightData.IMatrix{System.Single},BrightWire.IGradientDescentOptimisation},System.String,System.String)">
+            <summary>
+            Creates a layer normalisation node with identity initialisation (gain = 1, bias = 0).
+            </summary>
+            <param name="lap">Linear algebra provider</param>
+            <param name="dModel">Feature dimension (the signal's column count)</param>
+            <param name="updater">Factory for the gain/bias optimisers</param>
+            <param name="name">Optional name</param>
+            <param name="id">Optional id</param>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Layer.LongShortTermMemory">
             <summary>
             LSTM recurrent neural network
@@ -2113,6 +2418,23 @@
             <summary>
             Max pooling convolutional neural network
             </summary>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Layer.PositionalEmbedding">
+             <summary>
+             Learned positional embedding (nanoGPT-style). Owns a <c>(blockSize x dModel)</c> table and adds it
+             element-wise to the incoming signal: <c>y[i,:] = x[i,:] + table[i,:]</c>.
+             https://arxiv.org/abs/1706.03762
+             </summary>
+             <remarks>
+             In block mode the sequence length equals <c>blockSize</c>, so positions are fixed <c>0..blockSize-1</c>
+             and each table row is used exactly once per sample. The forward is an element-wise add (a pure
+             translation), so the input gradient is the identity (the error passes through unchanged) and the
+             table gradient is exactly the incoming error: <c>dTable = dY</c> (no scatter needed).
+            
+             The table is a learned parameter routed via <see cref="F:BrightWire.NodeErrorType.Weight"/> with a single
+             <see cref="T:BrightWire.IGradientDescentOptimisation"/>. A parameter-free sinusoidal variant is possible but the
+             learned table is the default (matches nanoGPT and is trivially serialised).
+             </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Layer.RecurrentAdditiveLayer">
             <summary>
@@ -2793,6 +3115,73 @@
             Adds a Transformer-style self-attention layer (scaled dot-product attention)
             </summary>
             <param name="attentionSize">Size of the attention projection (Q/K/V dimension)</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddMultiHeadSelfAttention(System.UInt32,System.Boolean,System.UInt32,System.String)">
+            <summary>
+            Adds a multi-head self-attention layer (GPT/Transformer-style). The model dimension is preserved,
+            so this can be chained directly into further layers without a size change.
+            </summary>
+            <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
+            <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddLayerNorm(System.String)">
+            <summary>
+            Adds a layer normalisation layer (per-row normalisation with learned gain/bias). The model dimension
+            is preserved, so this can be chained directly into further layers without a size change.
+            </summary>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddPositionalEmbedding(System.UInt32,System.String)">
+            <summary>
+            Adds a learned positional embedding: a <c>blockSize x dModel</c> table added element-wise to the
+            signal. The model dimension is the current size; <paramref name="blockSize"/> is the sequence
+            length and must be supplied explicitly. Size-preserving.
+            </summary>
+            <param name="blockSize">Sequence length (number of positions)</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddGelu(System.String)">
+            <summary>
+            Adds a GELU activation. Size-preserving.
+            </summary>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddTransformerBlock(System.UInt32,System.UInt32,System.Boolean,System.UInt32,System.String)">
+            <summary>
+            Composes a full pre-LN transformer block:
+            <c>ResidualCapture → LayerNorm → MHA → ResidualAdd → ResidualCapture → LayerNorm → FFN(4d) → GELU → FFN(d) → ResidualAdd → LayerNorm</c>.
+            The final LayerNorm (nanoGPT's <c>lnf</c>) normalises the block output before it reaches the
+            unembedding. Size-preserving (the signal width is unchanged).
+            </summary>
+            <remarks>
+            When composing <b>multiple</b> blocks in one graph, pass a distinct <paramref name="name"/> for each:
+            the residual capture/add pair keys its forward stash by the slot <c>{name}/attn</c> and
+            <c>{name}/ffn</c>, so two default-named blocks would silently share those context keys (the exact
+            collision the residual pair is designed to avoid). A single block is safe with the default name.
+            </remarks>
+            <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
+            <param name="ffnMultiplier">FFN hidden-layer multiplier (default 4, i.e. 4·dModel)</param>
+            <param name="causal">True (default) for causal (decoder) attention</param>
+            <param name="blockSize">Positions per sample; when causal and > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries</param>
+            <param name="name">Base name prefix for the nodes in this block (must be unique per block when stacking)</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddResidualCapture(System.String,System.String)">
+            <summary>
+            Adds the first half of a residual (skip) connection. The signal is stashed under the slot and
+            passed through unchanged; pair with <see cref="M:BrightWire.ExecutionGraph.WireBuilder.AddResidualAdd(System.String,System.String)"/> after the branch to form
+            <c>x + f(x)</c>. Size-preserving.
+            </summary>
+            <param name="slot">Slot name; must be unique per block instance</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddResidualAdd(System.String,System.String)">
+            <summary>
+            Adds the second half of a residual (skip) connection: outputs <c>signal + stashed</c> where the
+            stashed signal was captured by the paired <see cref="M:BrightWire.ExecutionGraph.WireBuilder.AddResidualCapture(System.String,System.String)"/>. Size-preserving.
+            </summary>
+            <param name="slot">Slot name; must match the paired capture</param>
             <param name="name">Optional name to give the node</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.JoinInputWithMemory(System.String,System.UInt32,System.String)">
