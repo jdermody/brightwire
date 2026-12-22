@@ -4,7 +4,7 @@
 
 ## Getting Started
 
-*Bright Wire* is a .net 9 class library.
+*Bright Wire* is a .net 10 class library.
 
 The previous .net 4.6 version can be found here: https://github.com/jdermody/brightwire-v2
 
@@ -64,6 +64,7 @@ Install-Package BrightData.Cuda
 * Gaussian, Xavier and Identity weight initialisation
 * Cross Entropy, Quadratic and Binary cost functions
 * Momentum, NesterovMomentum, Adagrad, RMSprop and Adam gradient descent optimisations
+* Self attention
 
 ### Bayesian
 * Naive Bayes
