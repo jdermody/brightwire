@@ -99,6 +99,8 @@ namespace BrightData.Cuda
 			_reluDerivative,
 			_leakyRelu,
 			_leakyReluDerivative,
+			_gelu,
+			_geluDerivative,
 			_memSet,
             _memCpy,
 			_sumColumns,
@@ -243,6 +245,8 @@ namespace BrightData.Cuda
 			_l1Regularisation        = _kernel.LoadFunction("L1Regularisation");
 			_leakyRelu               = _kernel.LoadFunction("LeakyRELU");
 			_leakyReluDerivative     = _kernel.LoadFunction("LeakyRELUDerivative");
+			_gelu                    = _kernel.LoadFunction("GELU");
+			_geluDerivative          = _kernel.LoadFunction("GELUDerivative");
 			_pointwiseDivideRows     = _kernel.LoadFunction("PointwiseDivideRows");
 			_pointwiseDivideColumns  = _kernel.LoadFunction("PointwiseDivideColumns");
 			_splitRows               = _kernel.LoadFunction("SplitRows");
@@ -548,6 +552,20 @@ namespace BrightData.Cuda
 		{
 			var ret = Allocate(size, stream);
 			Invoke(_leakyReluDerivative, stream, size, a.DevicePointer, ret.DevicePointer, size, ai, bi);
+			return ret;
+		}
+
+		internal IDeviceMemoryPtr Gelu(IDeviceMemoryPtr a, uint size, uint ai = 1, uint bi = 1, CuStream* stream = null)
+		{
+			var ret = Allocate(size, stream);
+			Invoke(_gelu, stream, size, a.DevicePointer, ret.DevicePointer, size, ai, bi);
+			return ret;
+		}
+
+		internal IDeviceMemoryPtr GeluDerivative(IDeviceMemoryPtr a, uint size, uint ai = 1, uint bi = 1, CuStream* stream = null)
+		{
+			var ret = Allocate(size, stream);
+			Invoke(_geluDerivative, stream, size, a.DevicePointer, ret.DevicePointer, size, ai, bi);
 			return ret;
 		}
 

@@ -1278,6 +1278,47 @@ namespace BrightData
         public static T LeakyReluDerivative<T>(T val) where T : unmanaged, INumber<T> => (val <= T.Zero) ? T.CreateChecked(0.01f) : T.One;
 
         /// <summary>
+        /// Calculates GELU (Gaussian Error Linear Unit) using the standard tanh approximation
+        /// https://arxiv.org/abs/1606.08415
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="val"></param>
+        /// <returns></returns>
+        /// <remarks>
+        /// 0.5x(1 + tanh(sqrt(2/pi)(x + 0.044715x^3))). This differs from the exact erf-based GELU
+        /// (x * Phi(x)) by at most ~1e-3, which is immaterial for training. The tanh form is used so
+        /// every backend can share one formula through the same IHyperbolicFunctions primitive.
+        /// </remarks>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T Gelu<T>(T val) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T>
+        {
+            var c = T.CreateChecked(0.79788456f);      // sqrt(2/pi)
+            var a = T.CreateChecked(0.044715f);
+            var inner = c * (val + a * val * val * val);
+            return T.CreateChecked(0.5f) * val * (T.One + T.Tanh(inner));
+        }
+
+        /// <summary>
+        /// Calculates the GELU derivative (closed form of the tanh approximation above)
+        /// </summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="val"></param>
+        /// <returns></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static T GeluDerivative<T>(T val) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T>
+        {
+            // g(x) = 0.5x(1 + t), t = tanh(u), u = c(x + ax^3)
+            // g'(x) = 0.5(1 + t) + 0.5x(1 - t^2) * c * (1 + 3ax^2)
+            var c = T.CreateChecked(0.79788456f);      // sqrt(2/pi)
+            var a = T.CreateChecked(0.044715f);
+            var threeA = T.CreateChecked(0.134145f);   // 3 * 0.044715
+            var inner = c * (val + a * val * val * val);
+            var t = T.Tanh(inner);
+            var half = T.CreateChecked(0.5f);
+            return half * (T.One + t) + half * val * (T.One - t * t) * c * (T.One + threeA * val * val);
+        }
+
+        /// <summary>
         /// Creates a new tensor segment with sigmoid function applied to each value in this tensor segment
         /// </summary>
         /// <param name="segment"></param>
@@ -1343,6 +1384,22 @@ namespace BrightData
         /// <returns></returns>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static MemoryOwner<T> LeakyReluDerivative<T>(this ReadOnlySpan<T> segment) where T : unmanaged, INumber<T> => MapParallel(segment, LeakyReluDerivative);
+
+        /// <summary>
+        /// Creates a new tensor segment with GELU function applied to each value in this tensor segment
+        /// </summary>
+        /// <param name="segment"></param>
+        /// <returns></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static MemoryOwner<T> Gelu<T>(this ReadOnlySpan<T> segment) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T> => MapParallel(segment, Gelu);
+
+        /// <summary>
+        /// Creates a new tensor segment with GELU derivative applied to each value in this tensor segment
+        /// </summary>
+        /// <param name="segment"></param>
+        /// <returns></returns>
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public static MemoryOwner<T> GeluDerivative<T>(this ReadOnlySpan<T> segment) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T> => MapParallel(segment, GeluDerivative);
 
         /// <summary>
         /// Creates a new tensor segment with softmax function applied to each value in this tensor segment

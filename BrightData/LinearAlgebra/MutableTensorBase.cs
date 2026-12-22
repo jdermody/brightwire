@@ -311,6 +311,12 @@ namespace BrightData.LinearAlgebra
         public new TT LeakyReluDerivative() => Create(Lap.LeakyReluDerivative(Segment));
 
         /// <inheritdoc />
+        public new TT Gelu() => Create(Lap.Gelu(Segment));
+
+        /// <inheritdoc />
+        public new TT GeluDerivative() => Create(Lap.GeluDerivative(Segment));
+
+        /// <inheritdoc />
         public new TT Softmax() => Create(Lap.Softmax(Segment));
 
         /// <inheritdoc />

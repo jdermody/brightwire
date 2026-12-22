@@ -6011,6 +6011,28 @@
             <param name="val"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightData.ExtensionMethods.Gelu``1(``0)">
+            <summary>
+            Calculates GELU (Gaussian Error Linear Unit) using the standard tanh approximation
+            https://arxiv.org/abs/1606.08415
+            </summary>
+            <typeparam name="T"></typeparam>
+            <param name="val"></param>
+            <returns></returns>
+            <remarks>
+            0.5x(1 + tanh(sqrt(2/pi)(x + 0.044715x^3))). This differs from the exact erf-based GELU
+            (x * Phi(x)) by at most ~1e-3, which is immaterial for training. The tanh form is used so
+            every backend can share one formula through the same IHyperbolicFunctions primitive.
+            </remarks>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.GeluDerivative``1(``0)">
+            <summary>
+            Calculates the GELU derivative (closed form of the tanh approximation above)
+            </summary>
+            <typeparam name="T"></typeparam>
+            <param name="val"></param>
+            <returns></returns>
+        </member>
         <member name="M:BrightData.ExtensionMethods.Sigmoid``1(System.ReadOnlySpan{``0})">
             <summary>
             Creates a new tensor segment with sigmoid function applied to each value in this tensor segment
@@ -6063,6 +6085,20 @@
         <member name="M:BrightData.ExtensionMethods.LeakyReluDerivative``1(System.ReadOnlySpan{``0})">
             <summary>
             Creates a new tensor segment with Leaky RELU derivative applied to each value in this tensor segment
+            </summary>
+            <param name="segment"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.Gelu``1(System.ReadOnlySpan{``0})">
+            <summary>
+            Creates a new tensor segment with GELU function applied to each value in this tensor segment
+            </summary>
+            <param name="segment"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.GeluDerivative``1(System.ReadOnlySpan{``0})">
+            <summary>
+            Creates a new tensor segment with GELU derivative applied to each value in this tensor segment
             </summary>
             <param name="segment"></param>
             <returns></returns>
@@ -7047,6 +7083,20 @@
         <member name="M:BrightData.ExtensionMethods.LeakyReluDerivative``1(BrightData.IReadOnlyNumericSegment{``0})">
             <summary>
             Creates a new tensor segment with Leaky RELU derivative applied to each value in this tensor segment
+            </summary>
+            <param name="segment"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.Gelu``1(BrightData.IReadOnlyNumericSegment{``0})">
+            <summary>
+            Creates a new tensor segment with GELU function applied to each value in this tensor segment
+            </summary>
+            <param name="segment"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ExtensionMethods.GeluDerivative``1(BrightData.IReadOnlyNumericSegment{``0})">
+            <summary>
+            Creates a new tensor segment with GELU derivative applied to each value in this tensor segment
             </summary>
             <param name="segment"></param>
             <returns></returns>
@@ -11161,6 +11211,19 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:BrightData.IReadOnlyTensorType`2.Gelu">
+            <summary>
+            Computes the GELU (Gaussian Error Linear Unit) activation for each value in this tensor
+            https://arxiv.org/abs/1606.08415
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.IReadOnlyTensorType`2.GeluDerivative">
+            <summary>
+            Computes the GELU derivative for each value in this tensor
+            </summary>
+            <returns></returns>
+        </member>
         <member name="M:BrightData.IReadOnlyTensorType`2.Softmax">
             <summary>
             Computes the softmax of each value in this tensor
@@ -11722,6 +11785,19 @@
             <summary>
             Computes the Leaky RELU derivative for each value in this tensor
             https://en.wikipedia.org/wiki/Rectifier_(neural_networks)
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ITensorType`3.Gelu">
+            <summary>
+            Computes the GELU (Gaussian Error Linear Unit) activation for each value in this tensor
+            https://arxiv.org/abs/1606.08415
+            </summary>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.ITensorType`3.GeluDerivative">
+            <summary>
+            Computes the GELU derivative for each value in this tensor
             </summary>
             <returns></returns>
         </member>
@@ -13719,6 +13795,20 @@
             <param name="tensor"></param>
             <returns></returns>
         </member>
+        <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.Gelu(BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Creates a new tensor that contains the gelu function applied to each element in this tensor
+            </summary>
+            <param name="tensor"></param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.GeluDerivative(BrightData.IReadOnlyNumericSegment{`0})">
+            <summary>
+            Creates a new tensor that contains the derivative of the gelu function applied to each element in this tensor
+            </summary>
+            <param name="tensor"></param>
+            <returns></returns>
+        </member>
         <member name="M:BrightData.LinearAlgebra.LinearAlgebraProvider`1.Softmax(BrightData.IReadOnlyNumericSegment{`0})">
             <summary>
             Creates a new tensor that contains the softmax function applied to each element in this tensor
@@ -14585,6 +14675,12 @@
         <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.LeakyReluDerivative">
             <inheritdoc />
         </member>
+        <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.Gelu">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.GeluDerivative">
+            <inheritdoc />
+        </member>
         <member name="M:BrightData.LinearAlgebra.MutableTensorBase`4.Softmax">
             <inheritdoc />
         </member>
@@ -15095,6 +15191,12 @@
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.LeakyReluDerivative">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Gelu">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.GeluDerivative">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.ReadOnly.ReadOnlyTensorBase`2.Softmax">

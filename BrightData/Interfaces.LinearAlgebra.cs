@@ -539,6 +539,19 @@ namespace BrightData
         TT LeakyReluDerivative();
 
         /// <summary>
+        /// Computes the GELU (Gaussian Error Linear Unit) activation for each value in this tensor
+        /// https://arxiv.org/abs/1606.08415
+        /// </summary>
+        /// <returns></returns>
+        TT Gelu();
+
+        /// <summary>
+        /// Computes the GELU derivative for each value in this tensor
+        /// </summary>
+        /// <returns></returns>
+        TT GeluDerivative();
+
+        /// <summary>
         /// Computes the softmax of each value in this tensor
         /// </summary>
         /// <returns></returns>
@@ -1119,6 +1132,19 @@ namespace BrightData
         /// </summary>
         /// <returns></returns>
         new TT LeakyReluDerivative();
+
+        /// <summary>
+        /// Computes the GELU (Gaussian Error Linear Unit) activation for each value in this tensor
+        /// https://arxiv.org/abs/1606.08415
+        /// </summary>
+        /// <returns></returns>
+        new TT Gelu();
+
+        /// <summary>
+        /// Computes the GELU derivative for each value in this tensor
+        /// </summary>
+        /// <returns></returns>
+        new TT GeluDerivative();
 
         /// <summary>
         /// Computes the softmax of each value in this tensor

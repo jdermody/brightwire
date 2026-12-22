@@ -190,7 +190,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateVector(5, i => i);
             var cpu = a.L2Norm();
             var gpu = Apply(_cuda, a, a => a.L2Norm());
-            var mkl = Apply(_cuda, a, a => a.L2Norm());
+            var mkl = Apply(_mkl, a, a => a.L2Norm());
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -375,7 +375,7 @@ namespace BrightData.UnitTests
             var cpu = a.SquaredEuclideanDistance(b);
 
             var gpu = Apply(_cuda, a, b, (a, b) => a.SquaredEuclideanDistance(b));
-            var mkl = Apply(_cuda, a, b, (a, b) => a.SquaredEuclideanDistance(b));
+            var mkl = Apply(_mkl, a, b, (a, b) => a.SquaredEuclideanDistance(b));
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -501,7 +501,7 @@ namespace BrightData.UnitTests
             using var c = _cpu.CreateVector(5000, _ => distribution.Sample());
             using var cpu = TestMultiDistance(_cpu, a, b, c , DistanceMetric.Euclidean);
             using var gpu = TestMultiDistance(_cuda, a, b, c, DistanceMetric.Euclidean);
-            using var mkl = TestMultiDistance(_cuda, a, b, c, DistanceMetric.Euclidean);
+            using var mkl = TestMultiDistance(_mkl, a, b, c, DistanceMetric.Euclidean);
             AssertSame(cpu, gpu, mkl);
         }
 

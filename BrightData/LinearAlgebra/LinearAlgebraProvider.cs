@@ -1200,6 +1200,20 @@ namespace BrightData.LinearAlgebra
         public virtual INumericSegment<T> LeakyReluDerivative(IReadOnlyNumericSegment<T> tensor) => tensor.ApplyReadOnlySpan(x => x.LeakyReluDerivative()).ToSegment();
 
         /// <summary>
+        /// Creates a new tensor that contains the gelu function applied to each element in this tensor
+        /// </summary>
+        /// <param name="tensor"></param>
+        /// <returns></returns>
+        public virtual INumericSegment<T> Gelu(IReadOnlyNumericSegment<T> tensor) => tensor.ApplyReadOnlySpan(x => x.Gelu()).ToSegment();
+
+        /// <summary>
+        /// Creates a new tensor that contains the derivative of the gelu function applied to each element in this tensor
+        /// </summary>
+        /// <param name="tensor"></param>
+        /// <returns></returns>
+        public virtual INumericSegment<T> GeluDerivative(IReadOnlyNumericSegment<T> tensor) => tensor.ApplyReadOnlySpan(x => x.GeluDerivative()).ToSegment();
+
+        /// <summary>
         /// Creates a new tensor that contains the softmax function applied to each element in this tensor
         /// </summary>
         /// <param name="tensor"></param>

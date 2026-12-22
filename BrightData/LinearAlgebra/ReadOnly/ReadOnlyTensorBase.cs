@@ -175,6 +175,12 @@ namespace BrightData.LinearAlgebra.ReadOnly
         public TT LeakyReluDerivative() => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.LeakyReluDerivative()));
 
         /// <inheritdoc />
+        public TT Gelu() => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.Gelu()));
+
+        /// <inheritdoc />
+        public TT GeluDerivative() => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.GeluDerivative()));
+
+        /// <inheritdoc />
         public TT Softmax() => Create(ReadOnlySegment.ApplyReadOnlySpan(x => x.Softmax()));
 
         /// <inheritdoc />

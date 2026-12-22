@@ -180,6 +180,27 @@ extern "C"
         }
 	}
 
+	__global__ void GELU(const float* __restrict a, float* __restrict b, uint size, uint ai, uint bi)
+	{
+        for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
+            float val = a[index * ai];
+            // tanh approximation: 0.5 * val * (1 + tanh(sqrt(2/pi) * (val + 0.044715 * val^3)))
+            float inner = 0.79788456f * (val + 0.044715f * val * val * val);
+			b[index * bi] = 0.5f * val * (1.0f + tanhf(inner));
+        }
+	}
+
+	__global__ void GELUDerivative(const float* __restrict a, float* __restrict b, uint size, uint ai, uint bi)
+	{
+        for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
+            float val = a[index * ai];
+            float inner = 0.79788456f * (val + 0.044715f * val * val * val);
+            float t = tanhf(inner);
+            // 0.5(1 + t) + 0.5 * val * (1 - t^2) * sqrt(2/pi) * (1 + 3 * 0.044715 * val^2)
+			b[index * bi] = 0.5f * (1.0f + t) + 0.5f * val * (1.0f - t * t) * 0.79788456f * (1.0f + 0.134145f * val * val);
+        }
+	}
+
 	__global__ void Reverse(const float* __restrict a, float* __restrict b, uint size)
 	{
         for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {

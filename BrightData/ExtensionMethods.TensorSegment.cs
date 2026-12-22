@@ -1274,6 +1274,20 @@ namespace BrightData
         public static INumericSegment<T> LeakyReluDerivative<T>(this IReadOnlyNumericSegment<T> segment) where T : unmanaged, INumber<T> => MapParallel(segment, ExtensionMethods.LeakyReluDerivative);
 
         /// <summary>
+        /// Creates a new tensor segment with GELU function applied to each value in this tensor segment
+        /// </summary>
+        /// <param name="segment"></param>
+        /// <returns></returns>
+        public static INumericSegment<T> Gelu<T>(this IReadOnlyNumericSegment<T> segment) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T> => MapParallel(segment, ExtensionMethods.Gelu);
+
+        /// <summary>
+        /// Creates a new tensor segment with GELU derivative applied to each value in this tensor segment
+        /// </summary>
+        /// <param name="segment"></param>
+        /// <returns></returns>
+        public static INumericSegment<T> GeluDerivative<T>(this IReadOnlyNumericSegment<T> segment) where T : unmanaged, INumber<T>, IHyperbolicFunctions<T> => MapParallel(segment, ExtensionMethods.GeluDerivative);
+
+        /// <summary>
         /// Creates a new tensor segment with softmax function applied to each value in this tensor segment
         /// </summary>
         /// <param name="segment"></param>

@@ -441,6 +441,12 @@ namespace BrightData.Cuda
         public override INumericSegment<float> LeakyRelu(IReadOnlyNumericSegment<float> tensor) => CreateCudaTensorSegment(Provider.LeakyRelu(tensor.GetDeviceMemoryPtr(), tensor.Size));
 
         /// <inheritdoc />
+        public override INumericSegment<float> Gelu(IReadOnlyNumericSegment<float> tensor) => CreateCudaTensorSegment(Provider.Gelu(tensor.GetDeviceMemoryPtr(), tensor.Size));
+
+        /// <inheritdoc />
+        public override INumericSegment<float> GeluDerivative(IReadOnlyNumericSegment<float> tensor) => CreateCudaTensorSegment(Provider.GeluDerivative(tensor.GetDeviceMemoryPtr(), tensor.Size));
+
+        /// <inheritdoc />
         public override INumericSegment<float> Softmax(IReadOnlyNumericSegment<float> tensor) => Softmax(tensor.GetDeviceMemoryPtr(), 1);
         CudaTensorSegment Softmax(IDeviceMemoryPtr ptr, uint stride, CuStream* stream = null)
         {

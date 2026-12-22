@@ -1088,7 +1088,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.TanhDerivative();
             using var gpu = Apply(_cuda, a, a => a.TanhDerivative());
-            using var mkl = Apply(_cuda, a, a => a.TanhDerivative());
+            using var mkl = Apply(_mkl, a, a => a.TanhDerivative());
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -1099,7 +1099,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.Relu();
             using var gpu = Apply(_cuda, a, a => a.Relu());
-            using var mkl = Apply(_cuda, a, a => a.Relu());
+            using var mkl = Apply(_mkl, a, a => a.Relu());
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -1110,7 +1110,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.ReluDerivative();
             using var gpu = Apply(_cuda, a, a => a.ReluDerivative());
-            using var mkl = Apply(_cuda, a, a => a.ReluDerivative());
+            using var mkl = Apply(_mkl, a, a => a.ReluDerivative());
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -1121,7 +1121,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.LeakyRelu();
             using var gpu = Apply(_cuda, a, a => a.LeakyRelu());
-            using var mkl = Apply(_cuda, a, a => a.LeakyRelu());
+            using var mkl = Apply(_mkl, a, a => a.LeakyRelu());
             AssertSame(cpu, gpu, mkl);
         }
 
@@ -1132,8 +1132,49 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.LeakyReluDerivative();
             using var gpu = Apply(_cuda, a, a => a.LeakyReluDerivative());
-            using var mkl = Apply(_cuda, a, a => a.LeakyReluDerivative());
+            using var mkl = Apply(_mkl, a, a => a.LeakyReluDerivative());
             AssertSame(cpu, gpu, mkl);
+        }
+
+        [Fact]
+        public void MatrixGeluActivation()
+        {
+            var normalDistribution = _context.CreateNormalDistribution<float>(0, 1);
+            using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
+            using var cpu = a.Gelu();
+            using var gpu = Apply(_cuda, a, a => a.Gelu());
+            using var mkl = Apply(_mkl, a, a => a.Gelu());
+            AssertSame(cpu, gpu, mkl);
+        }
+
+        [Fact]
+        public void MatrixGeluDerivative()
+        {
+            var normalDistribution = _context.CreateNormalDistribution<float>(0, 1);
+            using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
+            using var cpu = a.GeluDerivative();
+            using var gpu = Apply(_cuda, a, a => a.GeluDerivative());
+            using var mkl = Apply(_mkl, a, a => a.GeluDerivative());
+            AssertSame(cpu, gpu, mkl);
+        }
+
+        [Fact]
+        public void MatrixGeluKnownValues()
+        {
+            // Pins the tanh-approximation GELU to its definition: GELU(0)=0 and GELU'(0)=0.5 exactly,
+            // saturation at the extremes, and mid-range values matching published references. The exact
+            // erf-based GELU differs from the tanh approximation by at most ~1e-3, so ranges cover both.
+            using var a = _cpu.CreateMatrix(1, 5, (_, j) => j switch { 0u => 0f, 1u => 1f, 2u => 2f, 3u => 5f, 4u => -5f, _ => 0f });
+            using var g = a.Gelu();
+            g[0, 0].Should().Be(0f);
+            g[0, 1].Should().BeInRange(0.840f, 0.842f);     // GELU(1): exact 0.84134, tanh approx ~0.84120
+            g[0, 2].Should().BeInRange(1.953f, 1.956f);     // GELU(2): exact 1.95450
+            g[0, 3].Should().BeApproximately(5f, 1e-4f);    // GELU saturates to x for large positive x
+            g[0, 4].Should().BeApproximately(0f, 1e-4f);    // GELU tends to 0 for very negative x
+
+            using var d = a.GeluDerivative();
+            d[0, 0].Should().BeApproximately(0.5f, 1e-6f);  // GELU'(0) = 0.5 exactly
+            d[0, 1].Should().BeInRange(1.082f, 1.085f);     // GELU'(1): exact 1.08331
         }
 
         [Fact]
@@ -1143,7 +1184,7 @@ namespace BrightData.UnitTests
             using var a = _cpu.CreateMatrix(3, 7, (j, k) => Convert.ToSingle(normalDistribution.Sample()));
             using var cpu = a.Softmax();
             using var gpu = Apply(_cuda, a, a => a.Softmax());
-            using var mkl = Apply(_cuda, a, a => a.Softmax());
+            using var mkl = Apply(_mkl, a, a => a.Softmax());
             AssertSame(cpu, gpu, mkl);
         }
 
