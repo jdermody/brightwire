@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
@@ -181,9 +181,9 @@ namespace BrightData.LinearAlgebra
         {
             var convolutions = ConvolutionHelper.Default(ColumnCount, RowCount, filterWidth, filterHeight, xStride, yStride);
             var filterSize = filterWidth * filterHeight;
-            var ret = Lap.CreateMatrix((uint)convolutions.Count, filterSize * Depth, (_, _) => T.Zero);
+            var ret = Lap.CreateMatrix((uint)convolutions.Length, filterSize * Depth, (_, _) => T.Zero);
 
-            for (var i = 0; i < convolutions.Count; i++) {
+            for (var i = 0; i < convolutions.Length; i++) {
                 var (offsetX, offsetY) = convolutions[i];
                 for (uint k = 0; k < Depth; k++) {
                     var filterOffset = k * filterSize;

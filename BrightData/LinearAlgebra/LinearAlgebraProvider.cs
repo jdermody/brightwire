@@ -116,7 +116,21 @@ namespace BrightData.LinearAlgebra
         /// <param name="obj"></param>
         /// <returns></returns>
         public bool AddToScope(IDisposable obj) => Scope.First().TryAdd(obj, true);
-        internal bool RemoveFromScope(IDisposable obj) => _isPoppingScope || (Scope.FirstOrDefault()?.TryRemove(new KeyValuePair<IDisposable, bool>(obj, true)) ?? false);
+        internal bool RemoveFromScope(IDisposable obj)
+        {
+            if (_isPoppingScope)
+                return true;
+            // The object may have been registered in any live scope, not just the top
+            // one (e.g. created in an outer scope, disposed while an inner scope is
+            // on the stack). Only removing from the top scope left stale entries
+            // behind, so PopScope() disposed the tensor a second time and
+            // underflowed its pooled segment's refcount.
+            foreach (var set in Scope) {
+                if (set.TryRemove(new KeyValuePair<IDisposable, bool>(obj, true)))
+                    return true;
+            }
+            return false;
+        }
 
         /// <summary>
         /// Removes an object from scope tracking so it is NOT disposed when the current scope is popped.

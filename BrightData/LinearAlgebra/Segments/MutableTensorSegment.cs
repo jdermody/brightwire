@@ -112,28 +112,28 @@ namespace BrightData.LinearAlgebra.Segments
         }
 
         /// <inheritdoc cref="INumericSegment{T}" />
-        public T this[int index]
+        public virtual T this[int index]
         {
             get => _data[index];
             set => _data[index] = value;
         }
 
         /// <inheritdoc cref="INumericSegment{T}" />
-        public T this[uint index]
+        public virtual T this[uint index]
         {
             get => _data[index];
             set => _data[index] = value;
         }
 
         /// <inheritdoc cref="INumericSegment{T}" />
-        public T this[long index]
+        public virtual T this[long index]
         {
             get => _data[index];
             set => _data[index] = value;
         }
 
         /// <inheritdoc cref="INumericSegment{T}" />
-        public T this[ulong index]
+        public virtual T this[ulong index]
         {
             get => _data[index];
             set => _data[index] = value;

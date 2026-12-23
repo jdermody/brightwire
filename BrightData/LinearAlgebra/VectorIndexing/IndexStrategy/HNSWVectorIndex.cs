@@ -40,13 +40,12 @@ namespace BrightData.LinearAlgebra.VectorIndexing.IndexStrategy
         readonly HierarchicalNavigationSmallWorldGraph<GraphNodeIndex, T, FixedSizeSortedAscending16Array<uint, T>, FixedSizeSortedAscending32Array<uint, T>> _graph = new(context, numLayers, ml ?? T.One);
         readonly VectorDistanceCache<T> _distanceCache = new(storage, distanceMetric);
         readonly ReaderWriterLockSlim _lock = new();
-        bool _disposed;
+        int _disposed;
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
-            _disposed = true;
             _lock.Dispose();
             Storage.Dispose();
         }

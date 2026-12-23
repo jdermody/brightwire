@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 
 namespace BrightData.Helper
 {
@@ -10,8 +11,10 @@ namespace BrightData.Helper
     public static class ConvolutionHelper
     {
         readonly record struct Convolution(uint Width, uint Height, uint FilterWidth, uint FilterHeight, uint StrideX, uint StrideY);
-        static readonly ConcurrentDictionary<Convolution, List<(uint X, uint Y)>> LeftToRightCache = new();
-        static readonly ConcurrentDictionary<Convolution, List<(uint X, uint Y)>> TopToBottomCache = new();
+        // ImmutableArray so the cached lists can be shared between threads without any
+        // caller being able to mutate (and thereby corrupt) the cached entry.
+        static readonly ConcurrentDictionary<Convolution, ImmutableArray<(uint X, uint Y)>> LeftToRightCache = new();
+        static readonly ConcurrentDictionary<Convolution, ImmutableArray<(uint X, uint Y)>> TopToBottomCache = new();
 
         static void Validate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
         {
@@ -34,15 +37,15 @@ namespace BrightData.Helper
         /// <param name="filterHeight">Filter height</param>
         /// <param name="xStride">X Stride</param>
         /// <param name="yStride">Y Stride</param>
-        /// <returns>List of (x, y) indices</returns>
-        public static List<(uint X, uint Y)> LeftToRight(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
+        /// <returns>Immutable array of (x, y) indices</returns>
+        public static ImmutableArray<(uint X, uint Y)> LeftToRight(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
         {
             Validate(width, height, filterWidth, filterHeight, xStride, yStride);
             var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
             return LeftToRightCache.GetOrAdd(key, static k => BuildLeftToRight(k));
         }
 
-        static List<(uint X, uint Y)> BuildLeftToRight(Convolution key)
+        static ImmutableArray<(uint X, uint Y)> BuildLeftToRight(Convolution key)
         {
             var (width, height, filterWidth, filterHeight, xStride, yStride) = key;
             uint y = 0, x = 0;
@@ -59,7 +62,7 @@ namespace BrightData.Helper
                 }
             }
 
-            return ret;
+            return ret.ToImmutableArray();
         }
 
         /// <summary>
@@ -71,15 +74,15 @@ namespace BrightData.Helper
         /// <param name="filterHeight">Filter height</param>
         /// <param name="xStride">X Stride</param>
         /// <param name="yStride">Y Stride</param>
-        /// <returns>List of (x, y) indices</returns>
-        public static List<(uint X, uint Y)> TopToBottom(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
+        /// <returns>Immutable array of (x, y) indices</returns>
+        public static ImmutableArray<(uint X, uint Y)> TopToBottom(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride)
         {
             Validate(width, height, filterWidth, filterHeight, xStride, yStride);
             var key = new Convolution(width, height, filterWidth, filterHeight, xStride, yStride);
             return TopToBottomCache.GetOrAdd(key, static k => BuildTopToBottom(k));
         }
 
-        static List<(uint X, uint Y)> BuildTopToBottom(Convolution key)
+        static ImmutableArray<(uint X, uint Y)> BuildTopToBottom(Convolution key)
         {
             var (width, height, filterWidth, filterHeight, xStride, yStride) = key;
             uint y = 0, x = 0;
@@ -97,7 +100,7 @@ namespace BrightData.Helper
                 }
             }
 
-            return ret;
+            return ret.ToImmutableArray();
         }
 
         /// <summary>
@@ -111,7 +114,7 @@ namespace BrightData.Helper
         }
 
         /// <inheritdoc />
-        public delegate List<(uint X, uint Y)> ConvolutionalDelegate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride);
+        public delegate ImmutableArray<(uint X, uint Y)> ConvolutionalDelegate(uint width, uint height, uint filterWidth, uint filterHeight, uint xStride, uint yStride);
 
         /// <summary>
         /// Default convolutional direction

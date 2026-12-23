@@ -34,7 +34,10 @@ namespace BrightWire.ExecutionGraph.ErrorMetric
         {
             public override IMatrix<float> CalculateErrorSignal(IMatrix<float> output, IMatrix<float> targetOutput)
             {
-                using var signal = base.CalculateErrorSignal(output, targetOutput);
+                // Do not wrap in 'using': the signal is returned to the caller, so disposing
+                // it here would return its pooled segment to ArrayPool while the caller
+                // still needs to read it.
+                var signal = base.CalculateErrorSignal(output, targetOutput);
                 // Zero the signal row wherever the target row is all-zero (masked). The check is on
                 // the target itself, not on the signal, so a legitimately small signal survives.
                 for (uint i = 0; i < targetOutput.RowCount; i++) {

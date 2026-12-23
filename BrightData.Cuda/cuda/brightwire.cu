@@ -24,6 +24,8 @@ typedef unsigned int uint;
 
 extern "C"
 {
+    // 1 = non-finite (NaN/Inf), 0 = finite. Host IsFinite() sums this flag buffer
+    // with cublasSasum and reports finite only when the sum is zero.
     __global__ void IsFinite(const float* __restrict a, float* __restrict b, uint size, uint ai)
 	{
         for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
@@ -208,6 +210,7 @@ extern "C"
         }
 	}
 
+    // PRECONDITION: b must be zero-initialized before launch (atomicAdd).
     __global__ void SumRows(const float* __restrict a, float* __restrict b, uint rows, uint columns)
 	{
         for (uint j = blockDim.x * blockIdx.x + threadIdx.x; j < columns; j += blockDim.x * gridDim.x) {
@@ -217,6 +220,7 @@ extern "C"
         }
 	}
 
+    // PRECONDITION: b must be zero-initialized before launch (atomicAdd).
     __global__ void SumColumns(const float* __restrict a, float* __restrict b, uint rows, uint columns)
 	{
         for (uint j = blockDim.x * blockIdx.x + threadIdx.x; j < columns; j += blockDim.x * gridDim.x) {
@@ -249,26 +253,43 @@ uint tidX = threadIdx.x;
 		uint blockX = blockIdx.x;
 		uint index = blockDim.x * blockX + tidX;
 
-		// read block into shared memory
-		__shared__ float block[N];
-		block[tidX] = (index < count) ? a[index * ai] : 0;
-		__syncthreads();
+		bool valid = index < count;
+		float value = valid ? a[index * ai] : 0.0f;
 
-		// aggregate per block
+		// Warp-shuffle reduction over the N lanes, then reduce the 32 warp results.
+		// (Previous tid-0 serial loop over N was latency-bound.)
+		// OOB lanes contribute FLT_MAX to the min and FLT_MIN to the max, so
+		// padding can never win over a real element.
+		__shared__ float warpMin[32];
+		__shared__ float warpMax[32];
+		float lo = valid ? value : FLT_MAX, hi = valid ? value : FLT_MIN;
+		for (uint offset = 16; offset > 0; offset >>= 1) {
+			float otherLo = __shfl_down_sync(0xffffffffu, lo, offset);
+			float otherHi = __shfl_down_sync(0xffffffffu, hi, offset);
+			lo = fminf(lo, otherLo);
+			hi = fmaxf(hi, otherHi);
+		}
+		if ((tidX & 31) == 0) {
+			warpMin[tidX >> 5] = lo;
+			warpMax[tidX >> 5] = hi;
+		}
+		__syncthreads();
 		if (tidX == 0) {
-			float min = FLT_MAX, max = FLT_MIN;
-			uint maxIndex = N;
-			if (count - index < N)
-				maxIndex = count - index;
-			for (uint i = 0; i < maxIndex; i++) {
-				float val = block[i];
-				if (i == 0 || val > max)
-					max = val;
-				if (i == 0 || val < min)
-					min = val;
+			// Blocks with no valid elements (grid overshoot) must not poison the
+			// merged result: write neutral sentinels instead of reading padding.
+			uint remaining = (blockX * (uint)N < count) ? count - blockX * (uint)N : 0;
+			if (remaining == 0) {
+				minBlock[blockX] = FLT_MAX;
+				maxBlock[blockX] = FLT_MIN;
+			} else {
+				float min = warpMin[0], max = warpMax[0];
+				for (uint w = 1; w < 32; w++) {
+					min = fminf(min, warpMin[w]);
+					max = fmaxf(max, warpMax[w]);
+				}
+				minBlock[blockX] = min;
+				maxBlock[blockX] = max;
 			}
-			minBlock[blockX] = min;
-			maxBlock[blockX] = max;
 		}
 	}
 
@@ -279,23 +300,27 @@ uint tidX = threadIdx.x;
 		uint blockX = blockIdx.x;
 		uint index = blockDim.x * blockX + tidX;
 
-		// read block into shared memory
-		__shared__ float block[N];
-		if (index < count)
-			block[tidX] = a[index * ai];
-		__syncthreads();
+		bool valid = index < count;
+		float value = valid ? a[index * ai] : mean;
 
-		// aggregate per block
+		// Warp-shuffle reduction (previous tid-0 serial loop over N was latency-bound).
+		__shared__ float warpSum[32];
+		float total = (value - mean) * (value - mean);
+		for (uint offset = 16; offset > 0; offset >>= 1)
+			total += __shfl_down_sync(0xffffffffu, total, offset);
+		if ((tidX & 31) == 0)
+			warpSum[tidX >> 5] = total;
+		__syncthreads();
 		if (tidX == 0) {
-			float total = 0;
-			uint maxIndex = N;
-			if (count - blockX * N < N)
-				maxIndex = count - blockX * N;
-			for (uint i = 0; i < maxIndex; i++) {
-                float val = block[i] - mean;
-				total += val * val;
+			uint remaining = (blockX * (uint)N < count) ? count - blockX * (uint)N : 0;
+			if (remaining == 0) {
+				stdDev[blockX] = 0.0f; // grid overshoot: no contribution
+			} else {
+				float sum = 0.0f;
+				for (uint w = 0; w < 32; w++)
+					sum += warpSum[w];
+				stdDev[blockX] = sum;
 			}
-			stdDev[blockX] = total;
 		}
 	}
 
@@ -304,12 +329,15 @@ uint tidX = threadIdx.x;
         for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < count; index += blockDim.x * gridDim.x) {
             uint ind = index * ai;
             float val = a[ind];
-			if (val < min || val == NEG_INF)
-				a[ind] = min;
-			if (val > max || val == POS_INF)
-				a[ind] = max;
-            if(isnan(val))
+			// NaN must be tested first: NaN comparisons are false, so it would
+			// otherwise fall through unchanged. Infinities need no special case
+			// (they are caught by the < min / > max tests when min/max are finite).
+            if (isnan(val))
                 a[ind] = 0;
+			else if (val < min)
+				a[ind] = min;
+			else if (val > max)
+				a[ind] = max;
         }
 	}
 
@@ -343,7 +371,7 @@ uint tidX = threadIdx.x;
 	{
         for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < count; index += blockDim.x * gridDim.x) {
             float val = a[index * ai];
-            float absVal = abs(val);
+            float absVal = fabsf(val);
             if(absVal < coefficient)
                 a[index * ai] = 0;
             else {
@@ -355,22 +383,24 @@ uint tidX = threadIdx.x;
 
 	__global__ void PointwiseDivideRows(float* __restrict a, const float* __restrict b, uint rows, uint columns)
 	{
+        // Same convention as AddToEachRow/MultiplyByEachRow: one divisor per column (j).
         for (uint j = blockDim.x * blockIdx.x + threadIdx.x; j < columns; j += blockDim.x * gridDim.x) {
             for (uint i = blockDim.y * blockIdx.y + threadIdx.y; i < rows; i += blockDim.y * gridDim.y) {
                 uint index = j * rows + i;
 			    float val = a[index];
-			    a[index] = val / b[i];
+			    a[index] = val / b[j];
             }
         }
 	}
 
 	__global__ void PointwiseDivideColumns(float* __restrict a, const float* __restrict b, uint rows, uint columns)
 	{
+        // Same convention as AddToEachColumn/MultiplyByEachColumn: one divisor per row (i).
         for (uint j = blockDim.x * blockIdx.x + threadIdx.x; j < columns; j += blockDim.x * gridDim.x) {
             for (uint i = blockDim.y * blockIdx.y + threadIdx.y; i < rows; i += blockDim.y * gridDim.y) {
                 uint index = j * rows + i;
 			    float val = a[index];
-			    a[index] = val / b[j];
+			    a[index] = val / b[i];
             }
         }
 	}
@@ -447,6 +477,7 @@ uint tidX = threadIdx.x;
         }
 	}
 
+	// PRECONDITION: aa/ab/bb must be zero-initialized before launch (atomicAdd).
 	__global__ void CosineDistance(const float* __restrict a, const float* __restrict b, float* __restrict aa, float* __restrict ab, float* __restrict bb, uint count, uint ai, uint bi)
 	{
         for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < count; index += blockDim.x * gridDim.x) {
@@ -719,8 +750,14 @@ uint tidX = threadIdx.x;
             const float* filter = filters + (k * outputDepth * filterWidth * filterHeight) + (z * filterWidth * filterHeight);
             float* output = b + (i * outputRows * outputColumns * outputDepth) + (z * outputRows * outputColumns);
 
+            // rows/columns are the POOLED gradient dimensions (host passes the
+            // pooled tensor's shape); outputRows/outputColumns are the input
+            // dimensions. errorX/errorY are pooled coordinates, hence the
+            // < columns / < rows guards and the rows stride for slice.
             uint errorX = offsetX / xStride;
             uint errorY = offsetY / yStride;
+            // PRECONDITION: b must be zero-initialized (host allocates with
+            // setToZero: true) because this accumulates with atomicAdd.
             if(errorX < columns && errorY < rows) {
                 float error = slice[errorX * rows + errorY];
 
@@ -745,23 +782,6 @@ uint tidX = threadIdx.x;
             }
         }
 	}
-
-	__global__ void RotateInPlace(float* __restrict a, uint size, uint blockCount, uint blockSize)
-{
-	    for (uint index = blockDim.x * blockIdx.x + threadIdx.x; index < size; index += blockDim.x * gridDim.x) {
-	        uint blockIndex = index / blockSize;
-uint blockOffset = index % blockSize;
-	        uint index1 = blockIndex * blockSize + blockSize - blockOffset - 1;
-	        // Only the lower-indexed thread of each mirror pair performs the swap - both
-	        // mirror threads would otherwise race on the same pair (index2 == index). The
-	        // centre element (index == index1) is a no-op self-swap and is skipped.
-if (index < index1) {
-	   float temp = a[index1];
-	   a[index1] = a[index];
-	   a[index] = temp;
-}
-	    }
-}
 
 	__global__ void TensorMaxPool(
         uint size, 
@@ -885,7 +905,10 @@ if (index < index1) {
                 targetX, targetY
             );*/
 
-            target[targetX * outputRows + targetY] = val;
+            // PRECONDITION: b must be zero-initialized (host allocates with
+            // setToZero: true). Overlapping windows scatter into the same output
+            // cell, so this must accumulate, not overwrite.
+            atomicAdd(target + targetX * outputRows + targetY, val);
         }
 	}
 
@@ -898,6 +921,11 @@ if (index < index1) {
         uint size,
         uint distanceMetric
     ) {
+        // Only metrics 0 (Euclidean, squared) and 2 (Manhattan) are implemented
+        // here; Cosine and 3+ are handled by dedicated kernels. Bail out rather
+        // than atomicAdd-ing zeros into a valid-looking result.
+        if (distanceMetric != 0 && distanceMetric != 2)
+            return;
         for (uint i = blockDim.x * blockIdx.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x) {
             for (uint j = blockDim.y * blockIdx.y + threadIdx.y; j < columns; j += blockDim.y * gridDim.y) {
                 for (uint k = blockDim.z * blockIdx.z + threadIdx.z; k < rows; k += blockDim.z * gridDim.z) {
@@ -908,11 +936,10 @@ if (index < index1) {
                     if(distanceMetric == 0) { // euclidean
                         float diff = aVal - bVal;
                         output = diff * diff;
-                    }else if(distanceMetric == 2) { // manhattan
+                    }else { // manhattan
                         output = fabsf(aVal - bVal);
                     }
-                    // Metrics 1 (Cosine) and 3+ are handled by dedicated kernels; falling
-                    // through here would silently accumulate zeros.
+                    // PRECONDITION: c must be zero-initialized before launch.
                     float* outputPtr = c + (j * rows + k);
                     atomicAdd(outputPtr, output);
                 }
@@ -928,6 +955,11 @@ if (index < index1) {
         uint size,
         uint distanceMetric
     ) {
+        // Only metrics 0 (Euclidean, squared) and 2 (Manhattan) are implemented
+        // here; Cosine and 3+ are handled by dedicated kernels. Bail out rather
+        // than atomicAdd-ing zeros into a valid-looking result.
+        if (distanceMetric != 0 && distanceMetric != 2)
+            return;
         for (uint i = blockDim.x * blockIdx.x + threadIdx.x; i < size; i += blockDim.x * gridDim.x) {
             for (uint j = blockDim.y * blockIdx.y + threadIdx.y; j < numVectors; j += blockDim.y * gridDim.y) {
                 float aVal = a[i];
@@ -937,16 +969,16 @@ if (index < index1) {
                 if(distanceMetric == 0) { // euclidean
                     float diff = aVal - bVal;
                     output = diff * diff;
-                }else if(distanceMetric == 2) { // manhattan
+                }else { // manhattan
                     output = fabsf(aVal - bVal);
                 }
-                // Metrics 1 (Cosine) and 3+ are handled by dedicated kernels; falling
-                // through here would silently accumulate zeros.
+                // PRECONDITION: c must be zero-initialized before launch.
                 atomicAdd(c + j, output);
             }
         }
 	}
 
+	// PRECONDITION: aa/ab/bb must be zero-initialized before launch (atomicAdd).
 	__global__ void CosineMultiDistance(
 		const float** __restrict a, 
 		const float** __restrict b, 
@@ -971,6 +1003,7 @@ if (index < index1) {
         }
 	}
 
+    // PRECONDITION: aa/ab/bb must be zero-initialized before launch (atomicAdd).
     __global__ void CosineDistances(
 		const float* __restrict a, 
 		const float** __restrict b, 
@@ -998,22 +1031,29 @@ if (index < index1) {
 		uint blockX = blockIdx.x;
 		uint index = blockDim.x * blockX + tidX;
 
-		// read block into shared memory
+		// read block into shared memory; OOB lanes contribute 0 to the sum
 		__shared__ float block[N];
-		if (index < count)
-			block[tidX] = a[index * ai];
+		block[tidX] = (index < count) ? a[index * ai] : 0.0f;
 		__syncthreads();
 
-		// aggregate per block
+		// Warp-shuffle reduction (previous tid-0 serial loop over N was latency-bound).
+		__shared__ float warpSum[32];
+		float total = block[tidX];
+		for (uint offset = 16; offset > 0; offset >>= 1)
+			total += __shfl_down_sync(0xffffffffu, total, offset);
+		if ((tidX & 31) == 0)
+			warpSum[tidX >> 5] = total;
+		__syncthreads();
 		if (tidX == 0) {
-			float total = 0;
-			uint maxIndex = N;
-			if (count - blockX * N < N)
-				maxIndex = count - blockX * N;
-			for (uint i = 0; i < maxIndex; i++) {
-				total += block[i];
+			uint remaining = (blockX * (uint)N < count) ? count - blockX * (uint)N : 0;
+			if (remaining == 0) {
+				sum[blockX] = 0.0f; // grid overshoot: no contribution
+			} else {
+				float sumTotal = 0.0f;
+				for (uint w = 0; w < 32; w++)
+					sumTotal += warpSum[w];
+				sum[blockX] = sumTotal;
 			}
-			sum[blockX] = total;
 		}
 	}
 }

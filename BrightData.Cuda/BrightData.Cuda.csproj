@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Version>4.1.0</Version>
+    <Version>4.2.0</Version>
     <Authors>Jack Dermody</Authors>
     <Company />
     <Product />
@@ -92,6 +92,10 @@ Updated: nuget dependency upgrades including MKL.NET 1.7.0 and Parquet.Net 6.1.0
       <Pack>True</Pack>
       <PackagePath>\</PackagePath>
     </None>
+  </ItemGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Remove="C:\Users\jack\AppData\Roaming\SonarLint for Visual Studio\.global\csharp\SonarLint.xml" />
   </ItemGroup>
 
   <ItemGroup>

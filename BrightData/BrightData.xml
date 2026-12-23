@@ -7452,7 +7452,7 @@
             <param name="filterHeight">Filter height</param>
             <param name="xStride">X Stride</param>
             <param name="yStride">Y Stride</param>
-            <returns>List of (x, y) indices</returns>
+            <returns>Immutable array of (x, y) indices</returns>
         </member>
         <member name="M:BrightData.Helper.ConvolutionHelper.TopToBottom(System.UInt32,System.UInt32,System.UInt32,System.UInt32,System.UInt32,System.UInt32)">
             <summary>
@@ -7464,7 +7464,7 @@
             <param name="filterHeight">Filter height</param>
             <param name="xStride">X Stride</param>
             <param name="yStride">Y Stride</param>
-            <returns>List of (x, y) indices</returns>
+            <returns>Immutable array of (x, y) indices</returns>
         </member>
         <member name="M:BrightData.Helper.ConvolutionHelper.Clear">
             <summary>
@@ -15359,6 +15359,9 @@
             A tensor segment that temporarily owns a buffer from an array pool
             </summary>
         </member>
+        <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.UnderflowCount">
+            <summary>Diagnostic counter: releases that drove a refcount below zero after an AddRef had been taken.</summary>
+        </member>
         <member name="M:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.#ctor(CommunityToolkit.HighPerformance.Buffers.MemoryOwner{`0})">
             <summary>
             Constructor
@@ -15403,6 +15406,18 @@
             <inheritdoc />
         </member>
         <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.ReadOnlySpan">
+            <inheritdoc />
+        </member>
+        <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.Item(System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.Item(System.UInt32)">
+            <inheritdoc />
+        </member>
+        <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.Item(System.Int64)">
+            <inheritdoc />
+        </member>
+        <member name="P:BrightData.LinearAlgebra.Segments.ArrayPoolTensorSegment`1.Item(System.UInt64)">
             <inheritdoc />
         </member>
         <member name="T:BrightData.LinearAlgebra.Segments.MutableTensorSegment`1">

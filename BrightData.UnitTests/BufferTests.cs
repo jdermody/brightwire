@@ -646,6 +646,47 @@ namespace BrightData.UnitTests
             });
         }
 
+        // Wraps a reader and forces an async yield inside GetBlock so that
+        // concurrent GetTypedBlock calls interleave between cache check and store.
+        sealed class DelayingByteBlockReader(IByteBlockReader inner) : IByteBlockReader
+        {
+            public uint Size => inner.Size;
+            public void Dispose() => inner.Dispose();
+            public async Task<ReadOnlyMemory<byte>> GetBlock(uint offset, uint numBytes)
+            {
+                await Task.Yield();
+                return await inner.GetBlock(offset, numBytes);
+            }
+            public Task Update(uint byteOffset, ReadOnlyMemory<byte> data) => inner.Update(byteOffset, data);
+        }
+
+        [Fact]
+        public async Task BlockReaderReadOnlyBuffer_ConcurrentGetTypedBlock_ReturnsCorrectBlock()
+        {
+            // Regression test: the single-entry last-block cache used to be read/written
+            // without synchronisation, so concurrent callers on a shared buffer could
+            // observe _lastBlockIndex for one block while _lastBlock held another
+            // block's memory and silently receive the wrong block's data.
+            var data = Enumerable.Range(0, 200).ToArray();
+            var bytes = MemoryMarshal.AsBytes(data.AsSpan()).ToArray();
+
+            using var inner = new MemoryByteBlockReader(bytes);
+            var reader = new DelayingByteBlockReader(inner);
+            var buffer = new BlockReaderReadOnlyBuffer<int>(reader, new MetaData(), 0, (uint)bytes.Length, 4);
+            buffer.BlockCount.Should().Be(50);
+
+            for (var round = 0; round < 20; round++)
+            {
+                var tasks = Enumerable.Range(0, 50).Select(async i =>
+                {
+                    var block = await buffer.GetTypedBlock((uint)i);
+                    var values = block.ToArray();
+                    values.Should().Equal(data.Skip(i * 4).Take(4));
+                });
+                await Task.WhenAll(tasks);
+            }
+        }
+
         [Fact]
         public async Task MappedReadOnlyBuffer_OutOfRangeBlock_Throws()
         {

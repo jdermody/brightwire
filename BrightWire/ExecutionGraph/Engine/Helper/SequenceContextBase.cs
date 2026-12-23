@@ -54,20 +54,21 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
         }
 
         /// <summary>
-        /// Disposes every stash still held in the named-data table. Consumers that call
-        /// <see cref="TakeData"/> own their stash and dispose it on consume; anything left here
-        /// (e.g. a stash whose paired consumer never ran, or the pre-existing hidden-forward /
-        /// self-attention stashes) is released when the sequence context is disposed rather than
-        /// leaking until the whole graph is unreachable.
+        /// Drops every stash still held in the named-data table without disposing the
+        /// underlying matrices. Stashes are either borrowed references to matrices that
+        /// other parts of the run still need (e.g. <see cref="BrightWire.ExecutionGraph.Node.Gate.ReverseTemporalJoin"/>
+        /// reads the recurrent output stashed via <c>SetMemory</c> from a later sequence's
+        /// continuation, after this context has been yielded and disposed) or clones
+        /// owned by the linear-algebra scope. Disposing them here returned pooled arrays
+        /// to <c>ArrayPool.Shared</c> while they were still live - harmless when run
+        /// serially (the array happened to still hold the old bytes), but under
+        /// concurrency another engine reuses the array and silently corrupts the
+        /// pending read. Scope pop remains the single owner of tensor lifetime.
         /// </summary>
         protected void DisposeNamedData(bool isDisposing)
         {
             if (!isDisposing)
                 return;
-            foreach (var list in _namedData.Values)
-                foreach (var (_, data) in list)
-                    if (data.HasValue)
-                        data.GetMatrix().Dispose();
             _namedData.Clear();
         }
     }

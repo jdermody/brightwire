@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.InteropServices;
+using System.Threading;
 using BrightData.Helper;
 using BrightData.LinearAlgebra.ReadOnly;
 using CommunityToolkit.HighPerformance;
@@ -29,6 +30,12 @@ namespace BrightData.LinearAlgebra
         /// </summary>
         protected LAP Lap;
 
+        // 0 = not disposed, 1 = disposed. Dispose() is idempotent: tensors are disposed
+        // both explicitly (using) and by LinearAlgebraProvider.PopScope(), and a second
+        // Segment.Release() would underflow the pooled segment's refcount and return its
+        // array to the pool while a Reshape view of the same segment is still live.
+        int _disposed;
+
         internal MutableTensorBase(INumericSegment<T> data, LAP lap) : base(data)
         {
             Segment = data;
@@ -41,6 +48,8 @@ namespace BrightData.LinearAlgebra
         /// <inheritdoc />
         public void Dispose()
         {
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
+                return;
             GC.SuppressFinalize(this);
             Lap.RemoveFromScope(this);
             Segment.Release();

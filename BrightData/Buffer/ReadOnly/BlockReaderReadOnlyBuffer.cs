@@ -16,6 +16,13 @@ namespace BrightData.Buffer.ReadOnly
     {
         readonly IByteBlockReader _reader;
         readonly uint _offset, _byteSize, _sizeOfT;
+        // Guards the single-entry last-block cache below. GetTypedBlock is called
+        // concurrently (CopyRows fans block reads out with Task.WhenAll, and two
+        // workers sharing one IDataTable hit the same buffer instance), so the
+        // check / read / store sequence must be atomic: without this lock a thread
+        // could observe _lastBlockIndex == its index while _lastBlock already held
+        // a different block's memory, silently returning the wrong block's data.
+        readonly Lock _cacheLock = new();
         ReadOnlyMemory<T>? _lastBlock = null;
         uint _lastBlockIndex = uint.MaxValue;
 
@@ -69,15 +76,19 @@ namespace BrightData.Buffer.ReadOnly
         {
             if (blockIndex >= BlockCount)
                 throw new ArgumentOutOfRangeException(nameof(blockIndex), $"Block index {blockIndex} exceeds total block count {BlockCount}");
-            if (_lastBlockIndex == blockIndex && _lastBlock.HasValue)
-                return _lastBlock.Value;
+            lock (_cacheLock) {
+                if (_lastBlockIndex == blockIndex && _lastBlock.HasValue)
+                    return _lastBlock.Value;
+            }
 
             var start = _offset + blockIndex * BlockSize * _sizeOfT;
             var end = Math.Min(start + BlockSize * _sizeOfT, _byteSize + _offset);
             var byteBlock = await _reader.GetBlock(start, end - start);
             var ret = byteBlock.Cast<byte, T>();
-            _lastBlockIndex = blockIndex;
-            _lastBlock = ret;
+            lock (_cacheLock) {
+                _lastBlockIndex = blockIndex;
+                _lastBlock = ret;
+            }
             return ret;
         }
 

@@ -1,6 +1,7 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
@@ -16,7 +17,7 @@ namespace BrightData.Cuda
     /// </summary>
     public unsafe class CudaProvider : IGpuLinearAlgebraProvider, IHaveBrightDataContext, IDisposable
 	{
-        readonly Dictionary<List<(uint X, uint Y)>, ConvolutionsData> _convolutionDataCache = [];
+        readonly Dictionary<ImmutableArray<(uint X, uint Y)>, ConvolutionsData> _convolutionDataCache = [];
         // Guards _convolutionDataCache: the provider supports multithreaded use (BindThread)
         // and a plain Dictionary is not safe for concurrent access.
         readonly object _convolutionCacheLock = new();
@@ -137,7 +138,6 @@ namespace BrightData.Cuda
 			_tensorIm2Col,
 			_softmaxDerivative,
 			_reverse,
-			_rotateInPlace,
 			_tensorMaxPool,
 			_tensorReverseMaxPool,
 			_tensorReverseIm2Col,
@@ -272,7 +272,6 @@ namespace BrightData.Cuda
 			_tensorIm2Col            = _kernel.LoadFunction("TensorIm2Col");
 			_softmaxDerivative       = _kernel.LoadFunction("SoftmaxDerivative");
 			_reverse                 = _kernel.LoadFunction("Reverse");
-			_rotateInPlace           = _kernel.LoadFunction("RotateInPlace");
 			_tensorMaxPool           = _kernel.LoadFunction("TensorMaxPool");
 			_tensorReverseMaxPool    = _kernel.LoadFunction("TensorReverseMaxPool");
 			_tensorReverseIm2Col     = _kernel.LoadFunction("TensorReverseIm2Col");
@@ -571,6 +570,7 @@ namespace BrightData.Cuda
 
 		internal IDeviceMemoryPtr SumRows(IDeviceMemoryPtr a, uint rows, uint columns, IDeviceMemoryPtr? ret, CuStream* stream = null)
 		{
+			// SumRows accumulates with atomicAdd, so the destination must start at zero.
 			ret ??= Allocate(rows, stream, true);
 			InvokeMatrix(_sumRows, stream, rows, columns, a.DevicePointer, ret.DevicePointer, rows, columns);
 			return ret;
@@ -578,6 +578,7 @@ namespace BrightData.Cuda
 
 		internal IDeviceMemoryPtr SumColumns(IDeviceMemoryPtr a, uint rows, uint columns, IDeviceMemoryPtr? ret, CuStream* stream = null)
 		{
+			// SumColumns accumulates with atomicAdd, so the destination must start at zero.
 			ret ??= Allocate(columns, stream, true);
 			InvokeMatrix(_sumColumns, stream, rows, columns, a.DevicePointer, ret.DevicePointer, rows, columns);
 			return ret;
@@ -863,8 +864,12 @@ namespace BrightData.Cuda
 			uint padding,
             CuStream* stream = null
 		) {
-			var outputRows = rows + padding * 2;
-			var outputColumns = columns + padding * 2;
+			// The kernel's interior test uses unsigned (outputRows - padding);
+			// padding*2 must fit inside both dimensions or the subtraction wraps.
+			if (padding > 0 && (rows < padding * 2 || columns < padding * 2))
+				throw new ArgumentOutOfRangeException(nameof(padding), padding, "Padding must be smaller than half of each dimension.");
+			var outputRows = checked(rows + padding * 2);
+			var outputColumns = checked(columns + padding * 2);
 			var ret = Allocate(outputRows * outputColumns * depth * count, stream, true);
 
 			Invoke(_tensorAddPadding, stream, ret.Size,
@@ -892,6 +897,10 @@ namespace BrightData.Cuda
 			uint padding,
             CuStream* stream = null
 		) {
+			// The kernel indexes with unsigned (rows - padding) / (columns - padding);
+			// removing 2*padding must leave a positive dimension.
+			if (padding > 0 && (rows <= padding * 2 || columns <= padding * 2))
+				throw new ArgumentOutOfRangeException(nameof(padding), padding, "Removing padding must leave a positive dimension.");
 			var outputRows = rows - padding * 2;
 			var outputColumns = columns - padding * 2;
 			var ret = Allocate(outputRows * outputColumns * depth * count, stream);
@@ -927,11 +936,6 @@ namespace BrightData.Cuda
 			return ret;
 		}
 
-		internal void RotateInPlace(IDeviceMemoryPtr a, uint size, uint blockCount, CuStream* stream = null)
-		{
-			var blockSize = size / blockCount;
-			Invoke(_rotateInPlace, stream, size, a.DevicePointer, size, blockCount, blockSize);
-		}
 
 		internal (IDeviceMemoryPtr Data, IDeviceMemoryPtr? Indices, uint Rows, uint Columns) TensorMaxPool(
             IDeviceMemoryPtr tensor, 
@@ -994,6 +998,7 @@ namespace BrightData.Cuda
             CuStream* stream = null
         )
 		{
+			// setToZero: the kernel accumulates with atomicAdd (overlapping windows).
 			var ret = Allocate(outputRows * outputColumns * depth * count, stream, true);
 			var size = rows * columns * depth * count;
 
@@ -1072,6 +1077,7 @@ namespace BrightData.Cuda
 			uint yStride, 
             CuStream* stream = null
 		) {
+			// setToZero: the kernel accumulates with atomicAdd.
 			var ret = Allocate(outputRows * outputColumns * outputDepth * count, stream, true);
 
             var convolutions = GetConvolutions(outputRows, outputColumns, filterWidth, filterHeight, xStride, yStride);
@@ -1108,7 +1114,8 @@ namespace BrightData.Cuda
             uint xStride, 
             uint yStride)
         {
-            // ConvolutionHelper interns its index lists, so reference equality is a valid cache key.
+            // ConvolutionHelper interns its index arrays, so the returned array is a
+            // valid cache key (ImmutableArray equality is by value, which also hits).
             var list = ConvolutionHelper.Default(outputColumns, outputRows, filterWidth, filterHeight, xStride, yStride);
             lock (_convolutionCacheLock) {
                 if (!_convolutionDataCache.TryGetValue(list, out var ret))

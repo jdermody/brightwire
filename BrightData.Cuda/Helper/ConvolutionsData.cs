@@ -1,14 +1,15 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
+using System.Collections.Immutable;
 using CommunityToolkit.HighPerformance.Buffers;
 
 namespace BrightData.Cuda.Helper
 {
     internal unsafe class ConvolutionsData : IDisposable
     {
-		public ConvolutionsData(CudaProvider cuda, List<(uint X, uint Y)> convolutions)
+		public ConvolutionsData(CudaProvider cuda, ImmutableArray<(uint X, uint Y)> convolutions)
 	    {
-		    Count = (uint)convolutions.Count;
+		    Count = (uint)convolutions.Length;
 		    X = cuda.Allocate(Count);
 		    Y = cuda.Allocate(Count);
 

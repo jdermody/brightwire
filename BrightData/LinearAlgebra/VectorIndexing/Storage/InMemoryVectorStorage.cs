@@ -22,7 +22,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
         T[] _buffer;
         int _writtenCount;
         readonly Lock _writeLock = new();
-        bool _disposed;
+        int _disposedFlag;
 
         public InMemoryVectorStorage(uint vectorSize, uint? capacity)
         {
@@ -43,9 +43,11 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
 
         public void Dispose()
         {
-            if (_disposed)
+            // Interlocked so concurrent Dispose() calls cannot return the same pooled
+            // array to ArrayPool.Shared twice (which would hand one live array to two
+            // storages and silently corrupt the other one's data).
+            if (Interlocked.Exchange(ref _disposedFlag, 1) != 0)
                 return;
-            _disposed = true;
 
             // Zero the written region so lingering spans cannot observe stale data, then
             // return the buffer to the pool for immediate reuse instead of waiting for
@@ -162,7 +164,7 @@ namespace BrightData.LinearAlgebra.VectorIndexing.Storage
 
         private void ThrowIfDisposed()
         {
-            if (_disposed)
+            if (Volatile.Read(ref _disposedFlag) != 0)
                 throw new ObjectDisposedException(nameof(InMemoryVectorStorage<T>));
         }
     }

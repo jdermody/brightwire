@@ -29,8 +29,16 @@ namespace BrightWire.ExecutionGraph.Activation
             var input = signal.GetMatrix();
             var rowList = input.SoftmaxPerRow();
             var output = lap.CreateMatrixFromRows(rowList);
-            foreach(var item in rowList)
+            // SoftmaxPerRow returns raw segments with refcount 0 (unowned). Take
+            // ownership before registering them in the scope: exactly one of the
+            // backprop's DisposeAll or the scope pop will release them to the pool,
+            // and the other becomes a no-op. Registering them without AddRef left
+            // their pooled arrays never returned (leak) or, worse, disposed by the
+            // scope while the backprop closure still read them.
+            foreach(var item in rowList) {
+                item.AddRef();
                 lap.AddToScope(item);
+            }
             return (this, signal.ReplaceWith(output), () => new Backpropagation(this, rowList));
         }
     }

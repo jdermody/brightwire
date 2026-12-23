@@ -14,8 +14,13 @@ namespace BrightWire.ExecutionGraph.Node.Gate
         {
             protected override void DisposeMemory(bool isDisposing)
             {
-                primary.Dispose();
-                secondary.Dispose();
+                // Only dispose on explicit disposal: primary/secondary are scope-tracked
+                // matrices that may still be needed by other backprops, so the finalizer
+                // path must not free them.
+                if (isDisposing) {
+                    primary.Dispose();
+                    secondary.Dispose();
+                }
             }
 
             public override IEnumerable<(IGraphData Signal, IGraphContext Context, NodeBase? ToNode)> Backward(IGraphData errorSignal, IGraphContext context, NodeBase[] parents)
