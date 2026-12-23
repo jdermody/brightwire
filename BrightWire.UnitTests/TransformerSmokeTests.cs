@@ -9,6 +9,7 @@ using BrightWire;
 using BrightWire.ExecutionGraph;
 using BrightWire.ExecutionGraph.Helper;
 using BrightWire.Models;
+using BrightWire.UnitTests.Helper;
 using AwesomeAssertions;
 using Xunit;
 
@@ -97,13 +98,22 @@ namespace BrightWire.UnitTests
             var engine = graph.CreateTrainingEngine(source, metric, learningRate: 0.01f, batchSize: Samples);
 
             // token embedding -> positional embedding -> one transformer block -> unembedding -> softmax -> backprop
-            graph.Connect(engine)
-                .AddFeedForward(DModel, "embed")
-                .AddPositionalEmbedding(Block, "pos")
-                .AddTransformerBlock(Heads, 4, causal: true, blockSize: Block, name: "block")
-                .AddFeedForward(Vocab, "unembed")
-                .Add(graph.SoftMaxActivation("softmax"))
-                .AddBackpropagation();
+            // Every weight-bearing Add* runs under a fresh DeterministicWeightInit (pushed onto the
+            // property stack), so the graph is a pure function of the node order instead of a draw from
+            // the context's shared seed-0 RNG - the run is reproducible regardless of test order.
+            var builder = graph.Connect(engine);
+            void WithFreshInit(Action add)
+            {
+                graph.PushPropertySet(ps => ps.WeightInitialisation = new DeterministicWeightInit(lap));
+                try { add(); }
+                finally { graph.PopPropertyStack(); }
+            }
+            WithFreshInit(() => builder.AddFeedForward(DModel, "embed"));
+            WithFreshInit(() => builder.AddPositionalEmbedding(Block, "pos"));
+            WithFreshInit(() => builder.AddTransformerBlock(Heads, 4, causal: true, blockSize: Block, name: "block"));
+            WithFreshInit(() => builder.AddFeedForward(Vocab, "unembed"));
+            builder.Add(graph.SoftMaxActivation("softmax"));
+            builder.AddBackpropagation();
 
             // baseline loss, then several training steps, then the loss again
             float? lossBefore = null, lossAfter = null;
@@ -123,7 +133,8 @@ namespace BrightWire.UnitTests
             var perplexityAfter = Math.Exp(lossAfter.Value);
 
             // A meaningful margin (final below ~75% of initial), not merely a strict decrease, so a
-            // silent gradient regression that still "ticks down" is caught. Seeded => deterministic.
+            // silent gradient regression that still "ticks down" is caught. DeterministicWeightInit
+            // => deterministic, independent of the context RNG.
             lossAfter.Value.Should().BeLessThan(lossBefore.Value * 0.75f,
                 $"the transformer must learn: loss should drop below 75% of its initial value " +
                 $"(initial {lossBefore:G6}, perplexity {perplexityBefore:G4}; final {lossAfter:G6}, perplexity {perplexityAfter:G4})");

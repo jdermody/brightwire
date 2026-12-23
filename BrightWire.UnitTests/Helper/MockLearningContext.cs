@@ -14,6 +14,8 @@ namespace BrightWire.UnitTests.Helper
         public float LearningRate { get; set; }
         public float BatchLearningRate { get; set; }
         public uint BatchSize { get; set; }
+        public float GradientClipNorm { get; set; }
+        public float WeightDecay { get; set; }
         public uint RowCount { get; set; }
         /// <summary>
         /// Errors passed to AddError, recorded for numeric-gradient style assertions (e.g. comparing

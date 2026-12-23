@@ -36,6 +36,8 @@ namespace BrightWire.UnitTests.Helper
         public uint CurrentEpoch { get; set; }
         public float LearningRate { get; set; }
         public uint BatchSize { get; set; }
+        public float GradientClipNorm { get; set; }
+        public float WeightDecay { get; set; }
         public uint RowCount { get; set; }
 
         public IErrorMetric ErrorMetric { get; set; } = null!;

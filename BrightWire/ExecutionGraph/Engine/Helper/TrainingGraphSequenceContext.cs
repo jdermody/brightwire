@@ -33,6 +33,7 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             // per-step IBackpropagate resources (e.g. SimpleAttention's cached softmax) to avoid a leak
             foreach (var item in _forward)
                 item.Backpropagation?.Dispose();
+            DisposeNamedData(isDisposing: true);
         }
 
         public GraphExecutionContext ExecutionContext { get; }

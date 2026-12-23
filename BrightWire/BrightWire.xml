@@ -539,6 +539,15 @@
             Graph engine learning context
             </summary>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.Engine.Helper.SequenceContextBase.DisposeNamedData(System.Boolean)">
+            <summary>
+            Disposes every stash still held in the named-data table. Consumers that call
+            <see cref="M:BrightWire.ExecutionGraph.Engine.Helper.SequenceContextBase.TakeData(System.String)"/> own their stash and dispose it on consume; anything left here
+            (e.g. a stash whose paired consumer never ran, or the pre-existing hidden-forward /
+            self-attention stashes) is released when the sequence context is disposed rather than
+            leaking until the whole graph is unreachable.
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Engine.Helper.SequentialRowDataSource">
             <summary>
             Helper class when executing a single sequence
@@ -575,6 +584,27 @@
             exactly numClasses values (e.g. a softmax activation over the classes). NaNs are deliberately
             not sanitised - they propagate so that degenerated networks can be detected by callers.
             </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.ErrorMetric.CategoricalCrossEntropy.Masked(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32)">
+            <summary>
+            Creates a masked variant: rows of the target whose entries all sum to zero are ignored —
+            their error-signal rows are zeroed, so gradient flows only through unmasked rows. This is
+            the BrightWire equivalent of PyTorch's <c>ignore_index</c> for prompt masking in SFT: mark
+            prompt rows as all-zero targets and only the completion rows train. Use the unmasked
+            constructor for ordinary next-token training.
+            </summary>
+            <param name="lap">Linear algebra provider used for the scalar cost evaluation</param>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.ErrorMetric.CategoricalCrossEntropy.MaskedCategoricalCrossEntropy">
+            <summary>
+            Masked categorical cross entropy: all-zero target rows contribute no error signal.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.ErrorMetric.CategoricalCrossEntropy.MaskedCategoricalCrossEntropy.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.UInt32)">
+            <summary>
+            Masked categorical cross entropy: all-zero target rows contribute no error signal.
+            </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.ErrorMetric.CrossEntropy">
             <summary>
@@ -879,6 +909,7 @@
             <param name="dModel">Model dimension; must be divisible by numHeads</param>
             <param name="numHeads">Number of attention heads</param>
             <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+            <param name="blockSize">Length of each stacked sample; when > 0, attention is isolated within each block of this many consecutive rows (block-diagonal mask), regardless of causality. 0 (default) treats the whole signal as one sequence</param>
             <param name="name">Optional name to give the node</param>
             <returns></returns>
         </member>
@@ -899,6 +930,15 @@
             <param name="name">Optional name to give the node</param>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateSinusoidalPositionalEmbedding(System.UInt32,System.UInt32,System.String)">
+            <summary>
+            Creates a parameter-free sinusoidal positional embedding node (the original Transformer
+            formula), the A/B counterpart to the learned <see cref="T:BrightWire.ExecutionGraph.Node.Layer.PositionalEmbedding"/>.
+            </summary>
+            <param name="blockSize">Sequence length (number of positions)</param>
+            <param name="dModel">Feature dimension (the signal's column count)</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
         <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateResidualCapture(System.String,System.String)">
             <summary>
             Creates the first half of a residual (skip) connection: stashes the signal and passes it through
@@ -912,6 +952,15 @@
             Creates the second half of a residual (skip) connection: adds the stashed signal to the input
             </summary>
             <param name="slot">Slot name; must match the paired <see cref="M:BrightWire.ExecutionGraph.GraphFactory.CreateResidualCapture(System.String,System.String)"/></param>
+            <param name="name">Optional name to give the node</param>
+            <returns></returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.CreateLastRow(System.UInt32,System.String)">
+            <summary>
+            Creates a node that keeps only the last row of each contiguous block of <paramref name="blockSize"/>
+            rows (the many-to-one reduction: one output row per sample). The signal width is unchanged.
+            </summary>
+            <param name="blockSize">Rows per sample; the input row count must be a multiple of it</param>
             <param name="name">Optional name to give the node</param>
             <returns></returns>
         </member>
@@ -1377,6 +1426,17 @@
             <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
             <returns></returns>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.CreateMaskedCategoricalCrossEntropy(System.UInt32)">
+            <summary>
+            Creates a masked categorical cross entropy metric: rows of the target whose entries all
+            sum to zero are ignored, so their error-signal rows are zeroed. The SFT prompt-masking
+            equivalent of PyTorch's <c>ignore_index</c> — mark prompt rows as all-zero targets and
+            only completion rows train. The scalar <c>Compute</c> overloads still score every vector
+            individually (a single all-zero vector scores as the unmasked cost, as there is no row
+            context to detect masking).
+            </summary>
+            <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+        </member>
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.ErrorMetricProvider.BinaryClassification">
             <summary>
             Binary classification error metric
@@ -1821,12 +1881,24 @@
             <param name="width">Number of columns to copy</param>
             <returns>A new (source.RowCount x width) matrix owned by the caller</returns>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ConcatColumns(BrightData.IMatrix{System.Single}[])">
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.SliceHeads(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},System.UInt32)">
+            <summary>
+            Extracts contiguous blocks of columns directly from a projected Q/K/V matrix, in one
+            allocation per head, instead of slicing the full projection and then concatenating the
+            head attentions back together. The head matrices are the same copies <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.SliceColumns(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},System.UInt32,System.UInt32)"/>
+            would produce; use this when the caller needs every head slice (e.g. MultiHeadSelfAttention
+            forward) and the full projection is about to be disposed anyway.
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ConcatColumns(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single}[])">
             <summary>
             Concatenates matrices column-wise (left to right), the inverse of repeated <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.SliceColumns(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},System.UInt32,System.UInt32)"/>.
             The parts are consumed: every input is disposed and the returned matrix is owned by the caller.
             A single part is returned as-is (it becomes the result rather than being disposed).
+            The result is allocated once (one element-wise copy pass) rather than via repeated
+            <c>ConcatRight</c> chains, which would copy the growing prefix on every head.
             </summary>
+            <param name="lap">Linear algebra provider used to create the result</param>
             <param name="parts">Matrices to concatenate; all must have the same row count</param>
             <returns>A new matrix owned by the caller</returns>
         </member>
@@ -1858,6 +1930,15 @@
             scores = (Q * K^T) * scale, optionally causally masked, weights = softmax(scores) per row,
             attention = weights * V.
             </summary>
+            <remarks>
+            When <paramref name="blockSize"/> is greater than 0, the stacked samples are processed one
+            sample at a time: samples never attend to each other, so running the whole stacked batch as
+            one sequence would build (and softmax) a rows x rows score matrix whose cross-sample entries
+            are all masked out anyway. Chunking keeps the cost linear in the number of samples
+            (blockSize^2 per sample) instead of quadratic in the total row count. The returned
+            attentionWeights is still (rows x rows), with exactly zero weight on cross-sample
+            positions, matching what the masked whole-batch computation produced.
+            </remarks>
             <param name="lap">Linear algebra provider</param>
             <param name="q">Query matrix (seq x headDim), borrowed</param>
             <param name="k">Key matrix (seq x headDim), borrowed</param>
@@ -1868,7 +1949,32 @@
             <returns>(attentionWeights, attention) - both owned by the caller. attentionWeights is
             (seq x seq); attention is (seq x headDim).</returns>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)">
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHeadIncremental(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.UInt32)">
+            <summary>
+            Incremental (KV-cache) forward for a single attention head: the caller supplies the new
+            query row(s) plus the already-cached K/V rows for every prior position, and gets back the
+            attention output for the new rows only. This is the primitive a KV-cache generation loop
+            needs — each step costs O(past × headDim) instead of recomputing the whole sequence.
+            </summary>
+            <remarks>
+            Only the first <paramref name="pastCount"/> columns are cache; the new rows attend to
+            themselves and to each other in order, and future new rows are masked (see the loop
+            below), so multi-row steps are causal too. The engine-level KV-cache (carrying K/V
+            across <c>Execute</c> calls) is deliberately not wired here — positional embeddings are a
+            per-block function of absolute position and the block is stateless between runs, so a
+            cache would need an explicit reset protocol and position bookkeeping. This primitive is
+            the verified maths; wiring it into <c>MultiHeadSelfAttention</c> is a follow-up once a
+            stateful generation API exists.
+            </remarks>
+            <param name="lap">Linear algebra provider</param>
+            <param name="q">New query row(s) (newRows x headDim), borrowed</param>
+            <param name="cachedK">Cached key rows for all prior positions plus the new row(s) (past + newRows x headDim), borrowed</param>
+            <param name="cachedV">Cached value rows, same shape as <paramref name="cachedK"/>, borrowed</param>
+            <param name="scale">Scaling factor, typically 1 / sqrt(headDim)</param>
+            <param name="pastCount">Number of cached rows that precede the new row(s)</param>
+            <returns>The attention output for the new row(s) only (newRows x headDim), owned by the caller</returns>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.UInt32)">
             <summary>
             Backward pass for a single attention head. Given the gradient with respect to the head's attention
             output, computes the gradients with respect to Q, K and V using the softmax Jacobian:
@@ -1876,12 +1982,21 @@
             Positions with zero attention weight (including causally masked ones) automatically receive zero
             gradient, so no special-casing of the mask is required here.
             </summary>
+            <remarks>
+            When <paramref name="blockSize"/> is greater than 0 and the input is a stacked batch, the
+            backward pass is chunked per sample exactly as <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.Boolean,System.UInt32)"/> is: the weights
+            matrix has exactly zero weight on cross-sample positions, so every seq x seq intermediate
+            (d_weights, d_V, d_scores) would be zero outside each sample's block. Chunking keeps the
+            cost linear in the number of samples instead of quadratic in the total row count.
+            </remarks>
+            <param name="lap">Linear algebra provider</param>
             <param name="dAttention">Gradient with respect to the attention output (seq x headDim), borrowed</param>
             <param name="attentionWeights">Softmax weights produced by <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.ForwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.Boolean,System.UInt32)"/> (seq x seq), borrowed</param>
             <param name="q">Query matrix (seq x headDim), borrowed</param>
             <param name="k">Key matrix (seq x headDim), borrowed</param>
             <param name="v">Value matrix (seq x headDim), borrowed</param>
             <param name="scale">Scaling factor used in the forward pass</param>
+            <param name="blockSize">Positions per stacked sample; when > 0 and the row count exceeds it, the backward pass is chunked per sample</param>
             <returns>(dQ, dK, dV) - all owned by the caller, each (seq x headDim)</returns>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Attention.GetAttentionInput">
@@ -1915,14 +2030,14 @@
              <remarks>
              When <c>causal</c> is true (the default, appropriate for decoder-only next-token training), position i
              only attends to positions j &lt;= i. Masked positions receive zero softmax weight and therefore exactly
-             zero gradient through <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)"/>, so no mask special-casing is needed
+             zero gradient through <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.UInt32)"/>, so no mask special-casing is needed
              in the backward pass.
              </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Attention.MultiHeadSelfAttention.Backpropagation">
             <summary>
             Backpropagation for multi-head self-attention. Head gradients are computed independently through
-            <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single)"/> and recombined into full dModel-wide gradients.
+            <see cref="M:BrightWire.ExecutionGraph.Node.Attention.AttentionMath.BackwardHead(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},BrightData.IMatrix{System.Single},System.Single,System.UInt32)"/> and recombined into full dModel-wide gradients.
             </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Attention.SelfAttention">
@@ -2485,6 +2600,25 @@
             Simple recurrent neural network
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Layer.SinusoidalPositionalEmbedding">
+            <summary>
+            Parameter-free sinusoidal positional embedding (the original Transformer, "Attention Is All
+            You Need"): <c>PE(pos, 2i) = sin(pos / 10000^(2i/d))</c>, <c>PE(pos, 2i+1) = cos(...)</c>,
+            added element-wise to the signal. Unlike the learned <see cref="T:BrightWire.ExecutionGraph.Node.Layer.PositionalEmbedding"/>
+            there are no trainable parameters, so the backprop is the identity and there is nothing to
+            serialise beyond the dimensions. In block mode positions are <c>0..blockSize-1</c>, tiled
+            across stacked samples exactly like the learned table.
+            </summary>
+            <remarks>
+            Exists as the A/B counterpart to the learned table: same forward shape, same tiling, zero
+            parameters. Use it when the sequence length can exceed any learned table or when a
+            parameter-free baseline is wanted. The frequencies are a pure function of (position, column),
+            so the table is rebuilt per row count and never cached as a pooled segment.
+            </remarks>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Layer.SinusoidalPositionalEmbedding.Value(System.UInt32,System.UInt32,System.UInt32)">
+            <summary>Sinusoidal value for one (position, column) pair.</summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Layer.TiedFeedForward">
             <summary>
             A feed forward layer with tied weights (from a previous feed forward layer)
@@ -2726,6 +2860,38 @@
             Calculates the mean across the batch 
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.Node.Operation.LastRow">
+            <summary>
+            Reduces a stacked block-mode signal to one row per sample: for every contiguous block of
+            <see cref="F:BrightWire.ExecutionGraph.Node.Operation.LastRow._blockSize"/> rows, only the <em>last</em> row survives (the other rows are dropped).
+            This is the graph-side half of the many-to-one mode — the signal reaching the unembedding is
+            <c>(samples x blockSize x d_model)</c> flattened, and the loss must see only the final position
+            of each sample, whose logits predict the sample's single label. The data side emits one target
+            row per sample to match.
+            <para>
+            The backpropagation is the exact adjoint: the error signal (one row per sample) is scattered
+            back into a zero matrix of the input shape, landing only on the last row of each block; every
+            dropped row receives exactly zero gradient, so no gradient flows into positions the loss never
+            sees. No parameters are owned, so serialisation persists only the block size.
+            </para>
+            </summary>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.Node.Operation.LastRow.#ctor(System.UInt32,System.String)">
+            <summary>
+            Reduces a stacked block-mode signal to one row per sample: for every contiguous block of
+            <see cref="F:BrightWire.ExecutionGraph.Node.Operation.LastRow._blockSize"/> rows, only the <em>last</em> row survives (the other rows are dropped).
+            This is the graph-side half of the many-to-one mode — the signal reaching the unembedding is
+            <c>(samples x blockSize x d_model)</c> flattened, and the loss must see only the final position
+            of each sample, whose logits predict the sample's single label. The data side emits one target
+            row per sample to match.
+            <para>
+            The backpropagation is the exact adjoint: the error signal (one row per sample) is scattered
+            back into a zero matrix of the input shape, landing only on the last row of each block; every
+            dropped row receives exactly zero gradient, so no gradient flows into positions the loss never
+            sees. No parameters are owned, so serialisation persists only the block size.
+            </para>
+            </summary>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.Node.Operation.OneDividedByInput">
             <summary>
             Calculates 1/x
@@ -2901,6 +3067,13 @@
             <param name="outputSize">Number of outgoing connections</param>
             <param name="name">Optional name to give the node</param>
             <returns></returns>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.WireBuilder.LastFeedForward">
+            <summary>
+            The most recent <see cref="T:BrightWire.ExecutionGraph.Node.Layer.FeedForward"/> added via <see cref="M:BrightWire.ExecutionGraph.WireBuilder.AddFeedForward(System.UInt32,System.String)"/>, so a
+            later <see cref="M:BrightWire.ExecutionGraph.WireBuilder.AddTiedFeedForward(BrightWire.IFeedForward,System.String)"/> can tie to it (the embedding / tied-unembedding
+            pattern). Null until the first feed-forward is added.
+            </summary>
         </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddTiedFeedForward(BrightWire.IFeedForward,System.String)">
             <summary>
@@ -3142,6 +3315,7 @@
             </summary>
             <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
             <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+            <param name="blockSize">Length of each stacked sample; when > 0, attention is isolated within each block of this many consecutive rows (block-diagonal mask), regardless of causality. 0 (default) treats the whole signal as one sequence</param>
             <param name="name">Optional name to give the node</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddLayerNorm(System.String)">
@@ -3160,10 +3334,28 @@
             <param name="blockSize">Sequence length (number of positions)</param>
             <param name="name">Optional name to give the node</param>
         </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddSinusoidalPositionalEmbedding(System.UInt32,System.String)">
+            <summary>
+            Adds a parameter-free sinusoidal positional embedding: the original Transformer formula,
+            the A/B counterpart to <see cref="M:BrightWire.ExecutionGraph.WireBuilder.AddPositionalEmbedding(System.UInt32,System.String)"/>. Size-preserving.
+            </summary>
+            <param name="blockSize">Sequence length (number of positions)</param>
+            <param name="name">Optional name to give the node</param>
+        </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddGelu(System.String)">
             <summary>
             Adds a GELU activation. Size-preserving.
             </summary>
+            <param name="name">Optional name to give the node</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddLastRow(System.UInt32,System.String)">
+            <summary>
+            Keeps only the last row of each contiguous block of <paramref name="blockSize"/> rows,
+            reducing a stacked block-mode signal from <c>samples x blockSize</c> rows to one row per
+            sample (the many-to-one mode: the loss sees only each sample's final position). The
+            signal width is unchanged, so the reduced signal can go straight to the unembedding.
+            </summary>
+            <param name="blockSize">Rows per sample</param>
             <param name="name">Optional name to give the node</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddTransformerBlock(System.UInt32,System.UInt32,System.Boolean,System.UInt32,System.String)">
@@ -3182,7 +3374,7 @@
             <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
             <param name="ffnMultiplier">FFN hidden-layer multiplier (default 4, i.e. 4·dModel)</param>
             <param name="causal">True (default) for causal (decoder) attention</param>
-            <param name="blockSize">Positions per sample; when causal and > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries</param>
+            <param name="blockSize">Positions per sample; when > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries, regardless of causality</param>
             <param name="name">Base name prefix for the nodes in this block (must be unique per block when stacking)</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.WireBuilder.AddResidualCapture(System.String,System.String)">
@@ -4391,6 +4583,23 @@
         <member name="P:BrightWire.ILearningContext.RowCount">
             <summary>
             The total number of rows per epoch
+            </summary>
+        </member>
+        <member name="P:BrightWire.ILearningContext.GradientClipNorm">
+            <summary>
+            Maximum global (Frobenius) norm for the gradient vector of a mini-batch, or 0 to disable
+            clipping. When set, <see cref="M:BrightWire.ILearningContext.ApplyUpdates"/> rescales every accumulated error by a common
+            factor so the combined norm does not exceed the threshold — the standard transformer
+            stabiliser against loss spikes. Clipping is applied once, before any per-node update, so
+            Adam and friends all see the rescaled deltas.
+            </summary>
+        </member>
+        <member name="P:BrightWire.ILearningContext.WeightDecay">
+            <summary>
+            L2 weight-decay coefficient applied (coupled) in <see cref="M:BrightWire.ILearningContext.ApplyUpdates"/> for
+            <see cref="F:BrightWire.NodeErrorType.Weight"/> errors, or 0 to disable. Because the error signal
+            is target - output and updates add it (ascent), the decay term is subtracted from the
+            signal (<c>-λ·W</c>) so that applying it shrinks the weights.
             </summary>
         </member>
         <member name="M:BrightWire.ILearningContext.AddError(BrightWire.NodeErrorType,BrightWire.ExecutionGraph.Node.NodeBase,BrightData.ITensor{System.Single})">

@@ -48,11 +48,25 @@ namespace BrightWire.UnitTests
         /// backpropagated through <see cref="TestingContext"/>), then composes the transformer block.
         /// Returns the seed (entry) node and the builder.
         /// </summary>
+        /// <remarks>
+        /// Every weight-bearing node is built under a fresh <see cref="DeterministicWeightInit"/> pushed
+        /// onto the factory's property stack, so two <c>BuildBlock</c> calls produce bit-identical weights.
+        /// The numerical-gradient test rebuilds the block for its +/- perturbations; with the factory's
+        /// shared-RNG Gaussian init those rebuilds drew different weights and the check passed only by
+        /// luck. The seed LayerNorm is identity-initialised directly (no weight init involved).
+        /// </remarks>
         (NodeBase Seed, WireBuilder Builder) BuildBlock(uint dModel, uint numHeads, string? name = null)
         {
             var seed = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "seed");
             var builder = new WireBuilder(_factory, dModel, seed);
-            builder.AddTransformerBlock(numHeads, 4, true, name: name ?? "blk");
+
+            void WithFreshInit(Action add)
+            {
+                _factory.PushPropertySet(ps => ps.WeightInitialisation = new DeterministicWeightInit(_cpu));
+                try { add(); }
+                finally { _factory.PopPropertyStack(); }
+            }
+            WithFreshInit(() => builder.AddTransformerBlock(numHeads, 4, true, name: name ?? "blk"));
             return (seed, builder);
         }
 
@@ -228,6 +242,44 @@ namespace BrightWire.UnitTests
 
             maxDiff.Should().BeLessThan(1e-2f,
                 $"the analytic block input gradient must match the numerical gradient (max diff {maxDiff:G6})");
+        }
+
+        [Fact]
+        public void TwoStackedBlocksComposeAndRoundTrip()
+        {
+            // N-layer models: two AddTransformerBlock calls with distinct prefixes must compose into
+            // one linear chain (distinct residual slots, no stash collision) and survive serialisation.
+            const uint blockSize = 4, dModel = 8, numHeads = 2;
+            var input = CreateInput(_cpu, blockSize, dModel);
+            var seed = new LayerNorm(_cpu, dModel, _factory.CreateWeightUpdater, "seed");
+            var builder = new WireBuilder(_factory, dModel, seed);
+
+            void WithFreshInit(Action add)
+            {
+                _factory.PushPropertySet(ps => ps.WeightInitialisation = new DeterministicWeightInit(_cpu));
+                try { add(); }
+                finally { _factory.PopPropertyStack(); }
+            }
+            WithFreshInit(() => builder.AddTransformerBlock(numHeads, 4, true, name: "layer1"));
+            WithFreshInit(() => builder.AddTransformerBlock(numHeads, 4, true, name: "layer2"));
+
+            builder.CurrentSize.Should().Be(dModel, "stacked blocks are size-preserving");
+            foreach (var part in new[] { "layer1_mha", "layer1_lnf", "layer2_mha", "layer2_lnf" })
+                builder.Find(part).Should().NotBeNull($"the stacked graph must contain '{part}'");
+
+            var original = Forward(seed, input, out _);
+            original.RowCount.Should().Be(blockSize);
+            original.ColumnCount.Should().Be(dModel);
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    float.IsFinite(original[i, j]).Should().BeTrue($"stacked output[{i},{j}] must be finite");
+
+            var restored = _factory.CreateFrom(seed.GetGraph("stacked"));
+            var output = Forward(restored, input, out _);
+            for (uint i = 0; i < blockSize; i++)
+                for (uint j = 0; j < dModel; j++)
+                    output[i, j].Should().BeApproximately(original[i, j], 1e-4f,
+                        $"restored stacked output[{i},{j}] must match the original");
         }
 
         [Fact]

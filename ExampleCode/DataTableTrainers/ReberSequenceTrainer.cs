@@ -97,7 +97,7 @@ namespace ExampleCode.DataTableTrainers
             var engine = graph.CreateTrainingEngine(trainingData, errorMetric, learningRate, batchSize: 32);
 
             // build the network
-            const int hiddenLayerSize = 30, trainingIterations = 50;
+            const int hiddenLayerSize = 30, trainingIterations = 20;
             graph.Connect(engine)
                 .AddLstm(hiddenLayerSize, "encoder1")
                 //.AddRecurrentBridge("encoder1", "encoder2")
@@ -107,8 +107,8 @@ namespace ExampleCode.DataTableTrainers
                 .AddBackpropagationThroughTime()
             ;
 
-            engine.LearningContext.ScheduleLearningRate(15, learningRate / 3);
-            engine.LearningContext.ScheduleLearningRate(30, learningRate / 9);
+            engine.LearningContext.ScheduleLearningRate(7, learningRate / 3);
+            engine.LearningContext.ScheduleLearningRate(15, learningRate / 9);
             var model = await engine.Train(trainingIterations, testData);
             return engine.CreateExecutionEngine(model?.Graph);
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -34,31 +34,39 @@ namespace ExampleCode
             // IMPORTANT: set where to save training data files
             context.Set("DataFileDirectory", new DirectoryInfo(@"c:\data"));
 
-            //if (useMkl && useCuda)
-            //    PerformanceTest.Run(new LinearAlgebraProvider<float>(context), new MklLinearAlgebraProvider(context), new CudaLinearAlgebraProvider(context));
-            //else if (useMkl)
-            //    PerformanceTest.Run(new LinearAlgebraProvider<float>(context), new CudaLinearAlgebraProvider(context));
-            //else
-            //    PerformanceTest.Run(new LinearAlgebraProvider<float>(context));
+            if (useMkl && useCuda)
+                PerformanceTest.Run(new LinearAlgebraProvider<float>(context), new MklLinearAlgebraProvider(context), new CudaLinearAlgebraProvider(context));
+            else if (useMkl)
+                PerformanceTest.Run(new LinearAlgebraProvider<float>(context), new CudaLinearAlgebraProvider(context));
+            else
+                PerformanceTest.Run(new LinearAlgebraProvider<float>(context));
 
-            //await Xor(context, useMkl);
-            //await IrisClassification(context, useMkl);
-            //await IrisClustering(context, useMkl);
-            //await MarkovChains(context, useMkl);
-            //await TextClustering(context, useMkl);
-            //await IntegerAddition(context, useMkl);
-            //await ReberPrediction(context, useMkl);
-            //await OneToMany(context, useMkl);
-            //await StockData(context, useMkl, useCuda);
+            await Xor(context, useMkl);
+            await IrisClassification(context, useMkl);
+            await IrisClustering(context, useMkl);
+            await MarkovChains(context, useMkl);
+            await TextClustering(context, useMkl);
+            await IntegerAddition(context, useMkl);
+            await ReberPrediction(context, useMkl);
+            await OneToMany(context, useMkl);
+            await ManyToOne(context, useMkl);
+            await SequenceToSequence(context, useMkl);
+            await StockData(context, useMkl, useCuda);
             //await PredictBicyclesWithNeuralNetwork(context, useMkl);
             //await MultiLabelSingleClassifier(context, useMkl);
             //await MultiLabelMultiClassifiers(context, useMkl);
-            //await MnistFeedForward(context, useMkl);
-            //await MnistConvolutional(context, useMkl, useCuda);
-            //await TrainIncomePrediction(context, useMkl);
-            //await SentimentClassification(context, useMkl);
+            await MnistFeedForward(context, useMkl);
+            await MnistConvolutional(context, useMkl, useCuda);
+            await TrainIncomePrediction(context, useMkl);
+
             await Transformer(context, useMkl);
-            //await SequenceToSequence(context, useMkl);
+            await TransformerOneToOne(context, useMkl);
+            await TransformerOneToMany(context, useMkl);
+            await TransformerManyToOne(context, useMkl);
+            await TransformerTied(context, useMkl);
+            await TransformerSinusoidal(context, useMkl);
+
+            await SentimentClassification(context, useMkl);
         }
 
         static void Start(BrightDataContext context, bool useMkl, bool useCuda = false, [CallerMemberName]string title = "")
@@ -230,17 +238,37 @@ namespace ExampleCode
             await trainer.Train();
         }
 
-        //static void SimpleLinearTest(BrightDataContext context)
-        //{
-        //    Start(context);
-        //    context.SimpleLinear().TrainLinearRegression();
-        //}
+        // Sibling modes of the many-to-many Transformer demo: same block, different block size /
+        // causality / output slicing (see "Output slicing & loss masking" in the plan).
+        static async Task TransformerOneToOne(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            await new TransformerTrainer(context).TrainOneToOne();
+        }
 
-        //static void PredictBicyclesWithLinearModel(BrightDataContext context)
-        //{
-        //    Start(context);
-        //    context.Bicycles().TrainLinearModel();
-        //}
+        static async Task TransformerOneToMany(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            await new TransformerTrainer(context).TrainOneToMany();
+        }
+
+        static async Task TransformerManyToOne(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            await new TransformerTrainer(context).TrainManyToOne();
+        }
+
+        static async Task TransformerTied(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            await new TransformerTrainer(context).TrainTied();
+        }
+
+        static async Task TransformerSinusoidal(BrightDataContext context, bool useMkl)
+        {
+            Start(context, useMkl);
+            await new TransformerTrainer(context).TrainSinusoidal();
+        }
 
         static async Task PredictBicyclesWithNeuralNetwork(BrightDataContext context, bool useMkl)
         {

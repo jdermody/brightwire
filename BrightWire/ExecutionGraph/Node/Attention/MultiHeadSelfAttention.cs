@@ -47,6 +47,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             readonly IMatrix<float>[] _headQ, _headK, _headV, _headWeights;
             readonly IMatrix<float> _concat;
             readonly float _scale;
+            readonly uint _blockSize;
 
             public Backpropagation(
                 MultiHeadSelfAttention source,
@@ -56,7 +57,8 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 IMatrix<float>[] headV,
                 IMatrix<float>[] headWeights,
                 IMatrix<float> concat,
-                float scale)
+                float scale,
+                uint blockSize)
                 : base(source)
             {
                 _input = input;
@@ -66,6 +68,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 _headWeights = headWeights;
                 _concat = concat;
                 _scale = scale;
+                _blockSize = blockSize;
             }
 
             protected override void DisposeMemory(bool isDisposing)
@@ -100,15 +103,15 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 for (var h = 0; h < _headQ.Length; h++) {
                     using var d_attention = AttentionMath.SliceColumns(source._lap, d_concat, (uint)(h * headDim), headDim);
                     var (dQ, dK, dV) = AttentionMath.BackwardHead(
-                        d_attention, _headWeights[h], _headQ[h], _headK[h], _headV[h], _scale);
+                        source._lap, d_attention, _headWeights[h], _headQ[h], _headK[h], _headV[h], _scale, _blockSize);
                     dQParts[h] = dQ;
                     dKParts[h] = dK;
                     dVParts[h] = dV;
                 }
 
-                using var d_Q = AttentionMath.ConcatColumns(dQParts);
-                using var d_K = AttentionMath.ConcatColumns(dKParts);
-                using var d_V = AttentionMath.ConcatColumns(dVParts);
+                using var d_Q = AttentionMath.ConcatColumns(source._lap, dQParts);
+                using var d_K = AttentionMath.ConcatColumns(source._lap, dKParts);
+                using var d_V = AttentionMath.ConcatColumns(source._lap, dVParts);
 
                 // Weight gradients fold in the input: d_W? = input^T * d_? (activation gradients alone are
                 // NOT weight gradients - see the note on SelfAttention.Backpropagation)
@@ -190,23 +193,19 @@ namespace BrightWire.ExecutionGraph.Node.Attention
             using var K = input.Multiply(_Wk);
             using var V = input.Multiply(_Wv);
 
-            var headQ = new IMatrix<float>[_numHeads];
-            var headK = new IMatrix<float>[_numHeads];
-            var headV = new IMatrix<float>[_numHeads];
+            var headQ = AttentionMath.SliceHeads(_lap, Q, _numHeads);
+            var headK = AttentionMath.SliceHeads(_lap, K, _numHeads);
+            var headV = AttentionMath.SliceHeads(_lap, V, _numHeads);
             var headWeights = new IMatrix<float>[_numHeads];
             var headAttention = new IMatrix<float>[_numHeads];
             for (var h = 0; h < _numHeads; h++) {
-                var start = (uint)(h * _headDim);
-                headQ[h] = AttentionMath.SliceColumns(_lap, Q, start, _headDim);
-                headK[h] = AttentionMath.SliceColumns(_lap, K, start, _headDim);
-                headV[h] = AttentionMath.SliceColumns(_lap, V, start, _headDim);
                 var (weights, attention) = AttentionMath.ForwardHead(_lap, headQ[h], headK[h], headV[h], scale, _causal, _blockSize);
                 headWeights[h] = weights;
                 headAttention[h] = attention;
             }
 
             // concat consumes headAttention; output = concat * Wo
-            var concat = AttentionMath.ConcatColumns(headAttention);
+            var concat = AttentionMath.ConcatColumns(_lap, headAttention);
             var output = concat.Multiply(_Wo);
 
             return (this, signal.ReplaceWith(output), () => new Backpropagation(
@@ -217,7 +216,8 @@ namespace BrightWire.ExecutionGraph.Node.Attention
                 headV,
                 headWeights,
                 concat,
-                scale)
+                scale,
+                _blockSize)
             );
         }
 

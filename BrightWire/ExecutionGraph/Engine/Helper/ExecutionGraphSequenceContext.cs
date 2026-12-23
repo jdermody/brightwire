@@ -20,7 +20,7 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
 
         public void Dispose()
         {
-            // nop
+            DisposeNamedData(isDisposing: true);
         }
 
         public bool IsTraining => false;

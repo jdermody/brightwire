@@ -94,14 +94,26 @@ namespace BrightWire.ExecutionGraph.Node.Layer
                 // Closed-form input gradient:
                 //   dX[i,j] = (1/sigma_i) * [ dY[i,j]*gain[j] - mean_j(dY[i,:]*gain)
                 //                              - xHat[i,j] * mean_j(dY[i,:]*gain*xHat[i,:]) ]
-                using var gainB = lap.CreateMatrix(rows, d, (_, j) => source._gain[0, j]);
-                using var dYg = dY.PointwiseMultiply(gainB);
-                using var sumDG = dYg.RowSums();                 // per-row sum of dY*gain
-                using var dYgx = dYg.PointwiseMultiply(_xHat);
-                using var sumDGX = dYgx.RowSums();               // per-row sum of dY*gain*xHat
+                // The per-row means are accumulated in the same element loop that applies the gain,
+                // avoiding a rows x d broadcast temporary for gain and a second PointwiseMultiply.
+                var dYg = dY.Clone();
+                var sumDG = new float[rows];
+                var sumDGX = new float[rows];
+                for (var i = 0; i < rows; i++) {
+                    float sum = 0f, sumX = 0f;
+                    for (uint j = 0; j < d; j++) {
+                        var v = dY[i, j] * source._gain[0, j];
+                        dYg[i, j] = v;
+                        sum += v;
+                        sumX += v * _xHat[i, j];
+                    }
+                    sumDG[i] = sum;
+                    sumDGX[i] = sumX;
+                }
 
                 var dX = lap.CreateMatrix(rows, d, (i, j) =>
                     _invSigma[i] * (dYg[i, j] - sumDG[i] / d - _xHat[i, j] * sumDGX[i] / d));
+                dYg.Dispose();
 
                 return errorSignal.ReplaceWith(dX);
             }
@@ -148,14 +160,19 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             var input = signal.GetMatrix();
             if (input.ColumnCount != _dModel)
                 throw new ArgumentException($"LayerNorm expected a {_dModel}-column signal but received {input.ColumnCount} columns", nameof(signal));
-            var lap = _lap;
             var rows = input.RowCount;
             var d = input.ColumnCount;
 
-            // Per-row mean, variance and sigma
+            // Per-row mean, variance and sigma. The mean is subtracted via the row-broadcast
+            // RowSums instead of materialising a rows x d mean matrix, and the per-row division
+            // is applied row-by-row - both avoid a full rows x d temporary per forward pass.
             using var rowSums = input.RowSums();
-            using var meanMatrix = lap.CreateMatrix(rows, d, (i, _) => rowSums[i] / d);
-            using var centered = input.Subtract(meanMatrix);
+            var centered = input.Clone();
+            for (var i = 0; i < rows; i++) {
+                var mean = rowSums[i] / d;
+                for (uint j = 0; j < d; j++)
+                    centered[i, j] -= mean;
+            }
             using var centeredSq = centered.Squared();
             using var varSums = centeredSq.RowSums();
 
@@ -166,14 +183,18 @@ namespace BrightWire.ExecutionGraph.Node.Layer
                 invSigma[i] = 1f / sigma[i];
             }
 
-            using var sigmaMatrix = lap.CreateMatrix(rows, d, (i, _) => sigma[i]);
-            var xHat = centered.PointwiseDivide(sigmaMatrix);   // owned by the Backpropagation
+            // xHat = centered / sigma (row-wise), then y = gain * xHat + bias broadcast per row.
+            var xHat = centered;   // owned by the Backpropagation
+            for (var i = 0; i < rows; i++) {
+                var inv = invSigma[i];
+                for (uint j = 0; j < d; j++)
+                    xHat[i, j] *= inv;
+            }
 
-            // y = gain * xHat + bias (gain/bias broadcast across rows)
-            using var gainB = lap.CreateMatrix(rows, d, (_, j) => _gain[0, j]);
-            using var biasB = lap.CreateMatrix(rows, d, (_, j) => _bias[0, j]);
-            var output = xHat.PointwiseMultiply(gainB);
-            output.AddInPlace(biasB);
+            var output = xHat.Clone();
+            for (var i = 0; i < rows; i++)
+                for (uint j = 0; j < d; j++)
+                    output[i, j] = xHat[i, j] * _gain[0, j] + _bias[0, j];
 
             return (this, signal.ReplaceWith(output), () => new Backpropagation(this, xHat, invSigma));
         }

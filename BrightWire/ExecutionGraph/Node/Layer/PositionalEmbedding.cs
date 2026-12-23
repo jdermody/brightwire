@@ -28,6 +28,13 @@ namespace BrightWire.ExecutionGraph.Node.Layer
         uint _blockSize, _dModel;
         IMatrix<float> _table;
         IGradientDescentOptimisation _updater;
+        // Cache for the tiled table at the most recent row count, as a plain array (not a pooled
+        // segment, which would be disposed by the per-batch LinearAlgebraProvider scope). The
+        // table only changes via ApplyError (updates), so the cache is stale only when the row
+        // count changes or the table itself has been updated. Rebuilt lazily by ForwardSingleStep.
+        float[]? _tiledValues;
+        uint _tiledRows;
+        bool _tiledStale;
 
         class Backpropagation(PositionalEmbedding source) : SingleBackpropagationBase<PositionalEmbedding>(source)
         {
@@ -91,11 +98,29 @@ namespace BrightWire.ExecutionGraph.Node.Layer
 
             // Tile the table across stacked samples: a non-sequential mini-batch stacks (samples x block)
             // rows into one signal, and every sample uses the same positional offsets 0..blockSize-1
-            // (nanoGPT behavior). For a single block this is exactly the table itself.
-            using var tiled = _lap.CreateMatrix(rows, _dModel, (i, j) => _table[i % _blockSize, j]);
+            // (nanoGPT behavior). For a single block this is exactly the table itself. The tile only
+            // depends on the row count and the (slowly changing) table, so reuse the cached tile
+            // instead of rebuilding it from a delegate on every forward pass.
+            var tiled = GetTiledTable(rows);
             var output = input.Clone();
-            output.AddInPlace(tiled);
+            for (var i = 0; i < rows; i++)
+                for (uint j = 0; j < _dModel; j++)
+                    output[i, j] += tiled[i * _dModel + j];
             return (this, signal.ReplaceWith(output), () => new Backpropagation(this));
+        }
+
+        float[] GetTiledTable(uint rows)
+        {
+            if (_tiledValues is not null && !_tiledStale && _tiledRows == rows)
+                return _tiledValues;
+            var values = new float[rows * _dModel];
+            for (var i = 0; i < rows; i++)
+                for (uint j = 0; j < _dModel; j++)
+                    values[i * _dModel + j] = _table[i % _blockSize, j];
+            _tiledValues = values;
+            _tiledRows = rows;
+            _tiledStale = false;
+            return values;
         }
 
         public override void ApplyError(NodeErrorType type, ITensor<float> delta, ILearningContext context)
@@ -103,6 +128,8 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             switch (type) {
                 case NodeErrorType.Weight:
                     _updater.Update(_table, (IMatrix<float>)delta, context);
+                    // The table changed, so any cached tile is stale.
+                    _tiledStale = true;
                     break;
                 default:
                     throw new NotImplementedException($"Unknown error type {type}");
@@ -114,6 +141,7 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             if (isDisposing) {
                 _table?.Dispose();
                 _updater?.Dispose();
+                _tiledValues = null;
             }
         }
 

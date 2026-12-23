@@ -299,6 +299,7 @@ namespace BrightWire.ExecutionGraph
 		/// <param name="dModel">Model dimension; must be divisible by numHeads</param>
 		/// <param name="numHeads">Number of attention heads</param>
 		/// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+		/// <param name="blockSize">Length of each stacked sample; when > 0, attention is isolated within each block of this many consecutive rows (block-diagonal mask), regardless of causality. 0 (default) treats the whole signal as one sequence</param>
 		/// <param name="name">Optional name to give the node</param>
 		/// <returns></returns>
 		public NodeBase CreateMultiHeadSelfAttention(uint dModel, uint numHeads, bool causal = true, uint blockSize = 0, string? name = null)
@@ -332,6 +333,16 @@ namespace BrightWire.ExecutionGraph
 		}
 
 		/// <summary>
+		/// Creates a parameter-free sinusoidal positional embedding node (the original Transformer
+		/// formula), the A/B counterpart to the learned <see cref="Node.Layer.PositionalEmbedding"/>.
+		/// </summary>
+		/// <param name="blockSize">Sequence length (number of positions)</param>
+		/// <param name="dModel">Feature dimension (the signal's column count)</param>
+		/// <param name="name">Optional name to give the node</param>
+		public NodeBase CreateSinusoidalPositionalEmbedding(uint blockSize, uint dModel, string? name = null)
+		    => new Node.Layer.SinusoidalPositionalEmbedding(blockSize, dModel, name);
+
+		/// <summary>
 		/// Creates the first half of a residual (skip) connection: stashes the signal and passes it through
 		/// </summary>
 		/// <param name="slot">Slot name; must be unique per block instance</param>
@@ -346,6 +357,15 @@ namespace BrightWire.ExecutionGraph
 		/// <param name="name">Optional name to give the node</param>
 		/// <returns></returns>
 		public NodeBase CreateResidualAdd(string slot, string? name = null) => new Node.Gate.ResidualAdd(slot, name);
+
+		/// <summary>
+		/// Creates a node that keeps only the last row of each contiguous block of <paramref name="blockSize"/>
+		/// rows (the many-to-one reduction: one output row per sample). The signal width is unchanged.
+		/// </summary>
+		/// <param name="blockSize">Rows per sample; the input row count must be a multiple of it</param>
+		/// <param name="name">Optional name to give the node</param>
+		/// <returns></returns>
+		public NodeBase CreateLastRow(uint blockSize, string? name = null) => new Node.Operation.LastRow(blockSize, name);
 
 		/// <summary>
 		/// Creates a new drop connect layer (a feed forward layer with drop out applied to the weights)
@@ -952,6 +972,17 @@ namespace BrightWire.ExecutionGraph
 			/// <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
 			/// <returns></returns>
 			public IErrorMetric CreateCategoricalCrossEntropy(uint numClasses) => new ErrorMetric.CategoricalCrossEntropy(_lap, numClasses);
+
+			/// <summary>
+			/// Creates a masked categorical cross entropy metric: rows of the target whose entries all
+			/// sum to zero are ignored, so their error-signal rows are zeroed. The SFT prompt-masking
+			/// equivalent of PyTorch's <c>ignore_index</c> — mark prompt rows as all-zero targets and
+			/// only completion rows train. The scalar <c>Compute</c> overloads still score every vector
+			/// individually (a single all-zero vector scores as the unmasked cost, as there is no row
+			/// context to detect masking).
+			/// </summary>
+			/// <param name="numClasses">Number of classes (the size of each sample's output vector)</param>
+			public IErrorMetric CreateMaskedCategoricalCrossEntropy(uint numClasses) => BrightWire.ExecutionGraph.ErrorMetric.CategoricalCrossEntropy.Masked(_lap, numClasses);
 
 			/// <summary>
 			/// Binary classification error metric

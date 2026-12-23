@@ -18,12 +18,15 @@ namespace ExampleCode.DataTableTrainers
     /// it trains a slightly larger model over a real (if short) text corpus and then shows the model
     /// predicting the next character from a prompt.
     ///
-    /// The graph is: token embedding → positional embedding → one transformer block → unembedding →
-    /// softmax → backprop, fed with block-shaped (block x vocab) one-hot signals in the many-to-many
-    /// pretraining mode (targets pre-shifted by one at the data level). Training follows the same
-    /// pattern as the other example trainers: a fixed number of epochs via the extension
-    /// <c>engine.Train(iterations, testData, onImprovement)</c>, keeping the best graph seen on the
-    /// held-out windows so a late drift past the best point is not what gets evaluated.
+    /// The default <see cref="Train"/> is the many-to-many pretraining mode: the graph is token
+    /// embedding → positional embedding → one transformer block → unembedding → softmax → backprop,
+    /// fed with block-shaped (block x vocab) one-hot signals whose targets are pre-shifted by one at
+    /// the data level. The sibling modes <see cref="TrainOneToOne"/>, <see cref="TrainOneToMany"/>
+    /// and <see cref="TrainManyToOne"/> reuse the same block and data source; only the block size,
+    /// causality and output slicing change (see the "Output slicing & loss masking" section of
+    /// the plan). Training follows the same pattern as the other example trainers: a fixed number of
+    /// epochs via the extension <c>engine.Train(iterations, testData, onImprovement)</c>, keeping the
+    /// best graph seen so a late drift past the best point is not what gets evaluated.
     /// </summary>
     internal class TransformerTrainer
     {
@@ -49,6 +52,7 @@ namespace ExampleCode.DataTableTrainers
         const uint Heads = 2;     // attention heads (less capacity = less memorisation)
         const uint Batch = 16;    // samples stacked per mini-batch
         const uint Iterations = 60;   // training epochs (the loss is still falling at this point)
+        const uint ModeIterations = 60; // epochs for the one-to-one / one-to-many / many-to-one demos
 
         readonly BrightDataContext _context;
         readonly char[] _vocab;
@@ -102,6 +106,221 @@ namespace ExampleCode.DataTableTrainers
             Console.WriteLine($"Training-set top-1 next-character accuracy: {accuracy:P1}  (self-computed CE {ce:G4}, engine-metric avg {metricErr:G4})");
 
             await Predict(exec);
+        }
+
+        /// <summary>
+        /// One-to-one mode: one input character predicts exactly one output character (the next
+        /// character in the corpus). The block collapses to a single position, so the attention
+        /// mask is trivial and causality is irrelevant; the model is just a learned unigram
+        /// transition table in transformer clothing. Demonstrates that the same block composes at
+        /// blockSize 1, and that the many-to-many graph degenerates cleanly.
+        /// </summary>
+        public async Task TrainOneToOne()
+        {
+            Console.WriteLine($"One-to-one: single character -> next character (block 1, vocab {VocabSize}).");
+            var inputs = new System.Collections.Generic.List<IMatrix<float>>();
+            var targets = new System.Collections.Generic.List<IMatrix<float>>();
+            for (var t = 0; t + 1 < Corpus.Length; t++)
+            {
+                inputs.Add(_lap.CreateMatrix(1, VocabSize, (r, c) => c == Index(Corpus[t]) ? 1f : 0f));
+                targets.Add(_lap.CreateMatrix(1, VocabSize, (r, c) => c == Index(Corpus[t + 1]) ? 1f : 0f));
+            }
+            var source = new CharBlockDataSource([.. inputs], [.. targets], _lap);
+            var exec = await TrainMode(source, blockSize: 1, causal: false, useLastRow: false, iterations: ModeIterations);
+            var (accuracy, ce, _) = await EvaluateAccuracy(exec, _lastTrainingEngine!, source);
+            Console.WriteLine($"One-to-one top-1 next-character accuracy: {accuracy:P1}  (CE {ce:G4})");
+
+            // Exercise the trained model: one character in, top-3 next-character predictions out.
+            await ExerciseOneToOne(exec);
+        }
+
+        async Task ExerciseOneToOne(IGraphExecutionEngine exec)
+        {
+            Console.WriteLine();
+            Console.WriteLine("One-to-one predictions (single character -> top-3 next characters):");
+            foreach (var prompt in new[] { 't', 'f', 'd', ' ', 'x', 'r' }) {
+                var block = new IMatrix<float>[1];
+                block[0] = _lap.CreateMatrix(1, VocabSize, (r, c) => c == Index(prompt) ? 1f : 0f);
+                var probe = new CharBlockDataSource(block, block, _lap);
+                var result = await exec.Execute(probe).FirstAsync();
+                var row = result.Output[^1];
+                var candidates = new (char Ch, float Prob)[(uint)row.Size];
+                for (uint j = 0; j < (uint)row.Size; j++)
+                    candidates[j] = (Char(j), (float)row[j]);
+                var topStr = string.Join(", ", candidates.OrderByDescending(c => c.Prob).Take(3)
+                    .Select(c => $"'{c.Ch}' {c.Prob:0.00}"));
+                Console.WriteLine($"  '{prompt}' -> {topStr}");
+            }
+        }
+
+        /// <summary>
+        /// One-to-many mode: a short prompt prefix is completed by generating characters one at a
+        /// time. Training uses the many-to-many graph (targets pre-shifted), but inference loops:
+        /// feed the prompt, sample the argmax of the last row, append it, re-feed the grown block
+        /// (the positional table tiles, so any length up to <see cref="Block"/> works). This is the
+        /// autoregressive generation pattern; no graph change is needed, only the inference loop.
+        /// </summary>
+        public async Task TrainOneToMany()
+        {
+            Console.WriteLine($"One-to-many: prompt completion by autoregressive sampling (block {Block}, vocab {VocabSize}).");
+            var (input, target) = BuildCorpus();
+            var source = new CharBlockDataSource(input, target, _lap);
+            var exec = await TrainMode(source, blockSize: Block, causal: true, useLastRow: false, iterations: ModeIterations);
+            await Generate(exec);
+        }
+
+        /// <summary>
+        /// Many-to-one mode: a whole block is classified into a single label. The label is
+        /// "contains a fox" (the block's text contains "fox"), read off the final position only:
+        /// the graph inserts <c>AddLastRow(Block)</c> after the block so the unembedding sees one
+        /// row per sample, and the data source emits one target row per sample. Everything upstream
+        /// (embedding, positional, attention) is identical to many-to-many — only the output
+        /// slicing differs.
+        /// </summary>
+        public async Task TrainManyToOne()
+        {
+            Console.WriteLine($"Many-to-one: block -> 'contains fox?' (block {Block}, vocab {VocabSize}).");
+            var inputs = new System.Collections.Generic.List<IMatrix<float>>();
+            var targets = new System.Collections.Generic.List<IMatrix<float>>();
+            for (var t = 0; t + Block <= Corpus.Length; t++)
+            {
+                var window = Corpus.Substring(t, (int)Block);
+                inputs.Add(_lap.CreateMatrix(Block, VocabSize, (r, c) => c == Index(window[(int)r]) ? 1f : 0f));
+                targets.Add(_lap.CreateMatrix(1, 2, (r, c) => c == (window.Contains("fox") ? 1u : 0u) ? 1f : 0f));
+            }
+            var source = new CharBlockDataSource([.. inputs], [.. targets], _lap);
+            var exec = await TrainMode(source, blockSize: Block, causal: false, useLastRow: true, iterations: ModeIterations, outputSize: 2);
+            var (accuracy, ce, _) = await EvaluateAccuracy(exec, _lastTrainingEngine!, source);
+            Console.WriteLine($"Many-to-one 'contains fox' accuracy: {accuracy:P1}  (CE {ce:G4})");
+
+            // Exercise the trained model: classify unseen windows (not drawn from the corpus).
+            await ExerciseManyToOne(exec);
+        }
+
+        async Task ExerciseManyToOne(IGraphExecutionEngine exec)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Many-to-one classifications (unseen windows -> 'contains fox?'):");
+            foreach (var probe in new[] { "a fox is very small. ", "the dog barks loudly. ", "the yard is very big. ", "a fox and a dog " }) {
+                // LastRow / block-diagonal attention require an exact multiple of Block rows, so
+                // truncate the probe to one block (the training windows are exactly Block long).
+                var window = probe.Length > Block ? probe.Substring(0, (int)Block) : probe;
+                var block = new IMatrix<float>[1];
+                block[0] = _lap.CreateMatrix(Block, VocabSize, (r, c) => c == Index(window[(int)r]) ? 1f : 0f);
+                var dataSource = new CharBlockDataSource(block, block, _lap);
+                var result = await exec.Execute(dataSource).FirstAsync();
+                var row = result.Output[^1];
+                Console.WriteLine($"  \"{window}\" -> {(ArgMax(row) == 1 ? "yes" : "no")} ({(float)row[1]:P1})");
+            }
+        }
+
+        /// <summary>
+        /// Weight-tied unembedding: the unembedding reuses the embedding's weight matrix (transposed)
+        /// via <c>AddTiedFeedForward</c> instead of a separate <c>AddFeedForward(VocabSize)</c>, halving
+        /// the embedding parameters. Everything else is the many-to-many graph. Trains with gradient
+        /// clipping (global norm 1.0) and weight decay (0.1) — the stabilisers for longer runs.
+        /// </summary>
+        public async Task TrainTied()
+        {
+            Console.WriteLine($"Tied unembedding: embed and unembed share one weight matrix (block {Block}, d_model {DModel}).");
+            var (input, target) = BuildCorpus();
+            var source = new CharBlockDataSource(input, target, _lap);
+            var exec = await TrainMode(source, blockSize: Block, causal: true, useLastRow: false, iterations: Iterations, tied: true);
+            var (accuracy, ce, _) = await EvaluateAccuracy(exec, _lastTrainingEngine!, source);
+            Console.WriteLine($"Tied top-1 next-character accuracy: {accuracy:P1}  (CE {ce:G4})");
+            await Predict(exec);
+        }
+
+        /// <summary>
+        /// Sinusoidal positional embedding A/B: the parameter-free original-Transformer formula
+        /// instead of the learned table. Same graph, same budget — the comparison is accuracy/CE.
+        /// </summary>
+        public async Task TrainSinusoidal()
+        {
+            Console.WriteLine($"Sinusoidal positional embedding (block {Block}, d_model {DModel}).");
+            var (input, target) = BuildCorpus();
+            var source = new CharBlockDataSource(input, target, _lap);
+            var exec = await TrainMode(source, blockSize: Block, causal: true, useLastRow: false, iterations: Iterations, sinusoidal: true);
+            var (accuracy, ce, _) = await EvaluateAccuracy(exec, _lastTrainingEngine!, source);
+            Console.WriteLine($"Sinusoidal top-1 next-character accuracy: {accuracy:P1}  (CE {ce:G4})");
+            await Predict(exec);
+        }
+
+        IGraphTrainingEngine? _lastTrainingEngine;
+
+        /// <summary>
+        /// Trains the shared transformer graph in one of the slicing modes and returns an execution
+        /// engine built from the best graph seen. <paramref name="useLastRow"/> inserts
+        /// <c>AddLastRow(blockSize)</c> after the block (many-to-one); the data source must then emit
+        /// one target row per sample instead of a full block. <paramref name="outputSize"/> is the
+        /// unembedding width (vocab for next-character modes, 2 for the fox classifier).
+        /// <paramref name="tied"/> reuses the embedding weights for the unembedding;
+        /// <paramref name="sinusoidal"/> swaps the learned positional table for the parameter-free
+        /// sinusoidal formula. Both many-to-many variants train with gradient clipping and weight
+        /// decay; the mode demos keep the plain optimiser for comparability with earlier runs.
+        /// </summary>
+        async Task<IGraphExecutionEngine> TrainMode(IDataSource source, uint blockSize, bool causal, bool useLastRow, uint iterations, uint outputSize = 0, bool tied = false, bool sinusoidal = false)
+        {
+            outputSize = outputSize == 0 ? VocabSize : outputSize;
+            var graph = _context.CreateGraphFactory();
+            graph.CurrentPropertySet
+                .Use(graph.GradientDescent.Adam)
+                .Use(graph.WeightInitialisation.Xavier);
+            var engine = graph.CreateTrainingEngine(source, graph.ErrorMetric.CreateCategoricalCrossEntropy(outputSize),
+                learningRate: 0.005f, batchSize: Batch);
+            _lastTrainingEngine = engine;
+
+            var builder = graph.Connect(engine).AddFeedForward(DModel, "embed");
+            // Capture the embedding now: AddTransformerBlock adds its own feed-forward layers, so
+            // builder.LastFeedForward would point at the FFN-down layer (32->32), not the embedding.
+            var embed = builder.LastFeedForward!;
+            if (sinusoidal)
+                builder.AddSinusoidalPositionalEmbedding(Block, "pos");
+            else
+                builder.AddPositionalEmbedding(Block, "pos");
+            builder.AddTransformerBlock(Heads, 4, causal, blockSize, name: "block");
+            if (useLastRow)
+                builder.AddLastRow(blockSize, "last");
+            if (tied)
+                builder.AddTiedFeedForward(embed, "unembed");
+            else
+                builder.AddFeedForward(outputSize, "unembed");
+            builder.Add(graph.SoftMaxActivation("softmax"))
+                   .AddBackpropagation();
+
+            if (tied || sinusoidal) {
+                engine.LearningContext.GradientClipNorm = 1f;
+                engine.LearningContext.WeightDecay = 0.1f;
+            }
+
+            GraphModel? bestModel = null;
+            await engine.Train(iterations, source, model => bestModel = model);
+            return engine.CreateExecutionEngine(bestModel?.Graph);
+        }
+
+        /// <summary>
+        /// Autoregressive completion: for each prompt, repeatedly feed the current block, take the
+        /// argmax of the last softmax row, append it, and re-feed the grown block (up to 12 new
+        /// characters, or until the block is full).
+        /// </summary>
+        async Task Generate(IGraphExecutionEngine engine)
+        {
+            Console.WriteLine();
+            Console.WriteLine("Generated completions:");
+            // Prompts must be shorter than the block (16) or there is no room to generate.
+            foreach (var prompt in new[] { "the quick ", "the dog ", "a fox " })
+            {
+                var chars = prompt.ToCharArray().ToList();
+                for (var step = 0; step < 12 && (uint)chars.Count < Block; step++)
+                {
+                    var block = new IMatrix<float>[1];
+                    block[0] = _lap.CreateMatrix((uint)chars.Count, VocabSize, (r, c) => c == Index(chars[(int)r]) ? 1f : 0f);
+                    var probe = new CharBlockDataSource(block, block, _lap);
+                    var result = await engine.Execute(probe).FirstAsync();
+                    chars.Add(Char(ArgMax(result.Output[^1])));
+                }
+                Console.WriteLine($"  \"{prompt}\" -> \"{new string([.. chars])}\"");
+            }
         }
 
         /// <summary>
@@ -215,7 +434,13 @@ namespace ExampleCode.DataTableTrainers
                 // ids during training, so a position-based lookup would silently feed the first
                 // `count` samples on every mini-batch (and only those during Test as well).
                 var inputMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => input[rows[i / _block]][i % _block, j]);
-                var targetMatrix = _lap.CreateMatrix(totalRows, cols, (i, j) => target[rows[i / _block]][i % _block, j]);
+                // The target row count is normally the block (many-to-many / one-to-many), but the
+                // many-to-one mode emits one target row per sample (after AddLastRow), so the target
+                // block length is taken from the target itself rather than assumed equal to _block.
+                var targetBlock = target[0].RowCount;
+                var targetCols = target[0].ColumnCount;
+                var targetMatrix = _lap.CreateMatrix((uint)(count * targetBlock), targetCols,
+                    (i, j) => target[rows[i / targetBlock]][i % targetBlock, j]);
                 var batch = new MiniBatch(rows, this, inputMatrix.AsGraphData(), targetMatrix.AsGraphData(),
                     false, MiniBatchSequenceType.Standard, 0);
                 return Task.FromResult(batch);

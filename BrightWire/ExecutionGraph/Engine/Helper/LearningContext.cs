@@ -46,6 +46,8 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
 	    public float LearningRate { get; set; }
 	    //public float BatchLearningRate => LearningRate / BatchSize;
         public uint BatchSize { get; set; }
+        public float GradientClipNorm { get; set; }
+        public float WeightDecay { get; set; }
         public long EpochMilliseconds => _timer.ElapsedMilliseconds;
 	    public double EpochSeconds => EpochMilliseconds / 1000.0;
 
@@ -62,6 +64,50 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             
             // group on each node and updated combination and apply average error if multiple errors are defined
             try {
+                if (GradientClipNorm > 0f && _nodeError.Count > 0) {
+                    // Global-norm clipping over the mini-batch: the same scale for every error, so
+                    // relative gradient directions are preserved. Weight-decay below adds the L2
+                    // term after clipping (it is a prior, not a spike guard). Only matrix deltas
+                    // participate; vector deltas (e.g. LayerNorm gain/bias) are left unclipped.
+                    float normSq = 0f;
+                    foreach (var entry in _nodeError)
+                        if (entry.Error is IMatrix<float> matrix)
+                            for (uint i = 0; i < matrix.RowCount; i++)
+                                for (uint j = 0; j < matrix.ColumnCount; j++)
+                                    normSq += matrix[i, j] * matrix[i, j];
+                    var norm = MathF.Sqrt(normSq);
+                    if (norm > GradientClipNorm) {
+                        var scale = GradientClipNorm / norm;
+                        foreach (var entry in _nodeError)
+                            if (entry.Error is IMatrix<float> matrix)
+                                matrix.MapInPlace(v => v * scale);
+                    }
+                }
+                if (WeightDecay > 0f) {
+                    // Coupled L2 (see the sign note on the update below). Only FeedForward exposes
+                    // its parameter matrix through a public interface (IFeedForward); other nodes'
+                    // weights are intentionally not decayed here rather than reached for by
+                    // reflection. This covers the dominant parameter count (embeddings, FFNs).
+                    foreach (var group in _nodeError.GroupBy(d => (d.Node, d.ErrorType))) {
+                        if (group.Key.ErrorType != NodeErrorType.Weight || group.Key.Node is not IFeedForward ff)
+                            continue;
+                        var weight = ff.Weight;
+                        foreach (var entry in group) {
+                            var error = (IMatrix<float>)entry.Error;
+                            if (error.RowCount != weight.RowCount || error.ColumnCount != weight.ColumnCount)
+                                continue;
+                            // Coupled L2, with the sign this engine needs: the error signal is
+                            // target - output and updates ADD it (ascent on the signal, cf.
+                            // StochasticGradientDescent.Update). In descent terms the gradient is
+                            // -signal, and L2 adds +λ·W to the gradient, so the signal must receive
+                            // -λ·W — otherwise "decay" inflates the weights by (1 + λ) per update
+                            // and training diverges.
+                            for (uint i = 0; i < error.RowCount; i++)
+                                for (uint j = 0; j < error.ColumnCount; j++)
+                                    error[i, j] -= WeightDecay * weight[i, j];
+                        }
+                    }
+                }
                 foreach(var group in _nodeError.GroupBy(d => (d.Node, d.ErrorType))) {
                     if(group.Count() > 1) {
                         // average WITHOUT disposing the individual inputs. In a

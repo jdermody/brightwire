@@ -159,6 +159,23 @@ namespace BrightWire
 		uint RowCount { get; }
 
 		/// <summary>
+		/// Maximum global (Frobenius) norm for the gradient vector of a mini-batch, or 0 to disable
+		/// clipping. When set, <see cref="ApplyUpdates"/> rescales every accumulated error by a common
+		/// factor so the combined norm does not exceed the threshold — the standard transformer
+		/// stabiliser against loss spikes. Clipping is applied once, before any per-node update, so
+		/// Adam and friends all see the rescaled deltas.
+		/// </summary>
+		float GradientClipNorm { get; set; }
+
+		/// <summary>
+		/// L2 weight-decay coefficient applied (coupled) in <see cref="ApplyUpdates"/> for
+		/// <see cref="NodeErrorType.Weight"/> errors, or 0 to disable. Because the error signal
+		/// is target - output and updates add it (ascent), the decay term is subtracted from the
+		/// signal (<c>-λ·W</c>) so that applying it shrinks the weights.
+		/// </summary>
+		float WeightDecay { get; set; }
+
+		/// <summary>
 		/// Adds an error to the node
 		/// </summary>
 		/// <param name="errorType">Error type</param>

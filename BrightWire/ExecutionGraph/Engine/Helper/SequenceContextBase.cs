@@ -52,5 +52,23 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
                 _namedData.Remove(type);
             return last;
         }
+
+        /// <summary>
+        /// Disposes every stash still held in the named-data table. Consumers that call
+        /// <see cref="TakeData"/> own their stash and dispose it on consume; anything left here
+        /// (e.g. a stash whose paired consumer never ran, or the pre-existing hidden-forward /
+        /// self-attention stashes) is released when the sequence context is disposed rather than
+        /// leaking until the whole graph is unreachable.
+        /// </summary>
+        protected void DisposeNamedData(bool isDisposing)
+        {
+            if (!isDisposing)
+                return;
+            foreach (var list in _namedData.Values)
+                foreach (var (_, data) in list)
+                    if (data.HasValue)
+                        data.GetMatrix().Dispose();
+            _namedData.Clear();
+        }
     }
 }

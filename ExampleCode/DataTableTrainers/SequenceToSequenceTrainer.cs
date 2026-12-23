@@ -166,7 +166,7 @@ namespace ExampleCode.DataTableTrainers
             // train
             ExecutionGraphModel? bestModel = null;
             engine.LearningContext.ScheduleLearningRate(30, trainingRate / 3);
-            await engine.Train(60, testData, model => bestModel = model.Graph);
+            await engine.Train(50, testData, model => bestModel = model.Graph);
 
             // execute
             var executionEngine = engine.CreateExecutionEngine(bestModel);

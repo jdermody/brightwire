@@ -85,7 +85,7 @@ namespace BrightWire.ExecutionGraph.Node.Attention
 
                 // Per-head softmax/score gradients via the shared attention mathematics. Masked positions
                 // (if the node is ever made causal) carry zero weight and therefore zero gradient.
-                var (d_Q, d_K, d_V) = AttentionMath.BackwardHead(d_attention, _attentionWeights, _Q, _K, _V, _scale);
+                var (d_Q, d_K, d_V) = AttentionMath.BackwardHead(_source._lap, d_attention, _attentionWeights, _Q, _K, _V, _scale);
 
                 // Weight gradients are w.r.t. the projection matrices, so the input must be folded in:
                 // d_Wq = input^T * d_Q (and likewise for K and V). The activation gradients d_Q/d_K/d_V

@@ -128,8 +128,16 @@ namespace BrightWire.ExecutionGraph
         {
             var node = _factory.CreateFeedForward(CurrentSize, outputSize, name);
             SetNode(node);
+            LastFeedForward = node as IFeedForward;
             return SetNewSize(outputSize);
         }
+
+        /// <summary>
+        /// The most recent <see cref="BrightWire.ExecutionGraph.Node.Layer.FeedForward"/> added via <see cref="AddFeedForward"/>, so a
+        /// later <see cref="AddTiedFeedForward"/> can tie to it (the embedding / tied-unembedding
+        /// pattern). Null until the first feed-forward is added.
+        /// </summary>
+        public IFeedForward? LastFeedForward { get; private set; }
 
         /// <summary>
         /// Adds a feed forward layer whose weights are tied to a previous layer
@@ -517,6 +525,7 @@ namespace BrightWire.ExecutionGraph
         /// </summary>
         /// <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
         /// <param name="causal">True (default) so that position i only attends to positions j &lt;= i, as required for decoder-only next-token training</param>
+        /// <param name="blockSize">Length of each stacked sample; when > 0, attention is isolated within each block of this many consecutive rows (block-diagonal mask), regardless of causality. 0 (default) treats the whole signal as one sequence</param>
         /// <param name="name">Optional name to give the node</param>
         public WireBuilder AddMultiHeadSelfAttention(uint numHeads, bool causal = true, uint blockSize = 0, string? name = null)
         {
@@ -549,12 +558,38 @@ namespace BrightWire.ExecutionGraph
         }
 
         /// <summary>
+        /// Adds a parameter-free sinusoidal positional embedding: the original Transformer formula,
+        /// the A/B counterpart to <see cref="AddPositionalEmbedding"/>. Size-preserving.
+        /// </summary>
+        /// <param name="blockSize">Sequence length (number of positions)</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddSinusoidalPositionalEmbedding(uint blockSize, string? name = null)
+        {
+            SetNode(_factory.CreateSinusoidalPositionalEmbedding(blockSize, CurrentSize, name));
+            return this;
+        }
+
+        /// <summary>
         /// Adds a GELU activation. Size-preserving.
         /// </summary>
         /// <param name="name">Optional name to give the node</param>
         public WireBuilder AddGelu(string? name = null)
         {
             SetNode(_factory.GeluActivation(name));
+            return this;
+        }
+
+        /// <summary>
+        /// Keeps only the last row of each contiguous block of <paramref name="blockSize"/> rows,
+        /// reducing a stacked block-mode signal from <c>samples x blockSize</c> rows to one row per
+        /// sample (the many-to-one mode: the loss sees only each sample's final position). The
+        /// signal width is unchanged, so the reduced signal can go straight to the unembedding.
+        /// </summary>
+        /// <param name="blockSize">Rows per sample</param>
+        /// <param name="name">Optional name to give the node</param>
+        public WireBuilder AddLastRow(uint blockSize, string? name = null)
+        {
+            SetNode(_factory.CreateLastRow(blockSize, name));
             return this;
         }
 
@@ -573,7 +608,7 @@ namespace BrightWire.ExecutionGraph
         /// <param name="numHeads">Number of attention heads; the current size must be divisible by it</param>
         /// <param name="ffnMultiplier">FFN hidden-layer multiplier (default 4, i.e. 4·dModel)</param>
         /// <param name="causal">True (default) for causal (decoder) attention</param>
-        /// <param name="blockSize">Positions per sample; when causal and > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries</param>
+        /// <param name="blockSize">Positions per sample; when > 0 the attention mask is block-diagonal so batched (stacked) samples do not attend across sample boundaries, regardless of causality</param>
         /// <param name="name">Base name prefix for the nodes in this block (must be unique per block when stacking)</param>
         public WireBuilder AddTransformerBlock(uint numHeads, uint ffnMultiplier = 4, bool causal = true, uint blockSize = 0, string? name = null)
         {
