@@ -381,7 +381,11 @@
         </member>
         <member name="T:BrightWire.ExecutionGraph.Engine.ExecutionEngine">
             <summary>
-            Executes (without training) graphs
+            Executes (without training) graphs.
+            Single-use / not thread-safe: <see cref="P:BrightWire.ExecutionGraph.Engine.ExecutionEngine.DataSource"/> is transient state set for the
+            duration of an <see cref="M:BrightWire.ExecutionGraph.Engine.ExecutionEngine.Execute(BrightWire.IDataSource,System.UInt32,System.Action{System.Single},System.Boolean,System.Threading.CancellationToken)"/>
+            (or single-row) call and cleared afterwards, and concurrent calls on one instance race.
+            Create a new engine per concurrent run.
             </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.Engine.Helper.ExecutionGraphSequenceContext">
@@ -571,6 +575,14 @@
         <member name="M:BrightWire.ExecutionGraph.Engine.Helper.SingleRowDataSource.#ctor(System.Single[],BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.Boolean,BrightWire.MiniBatchSequenceType,System.UInt32)">
             <summary>
             Helper class when executing a single row instead of the normal batch mode
+            </summary>
+        </member>
+        <member name="T:BrightWire.ExecutionGraph.Engine.TrainingEngine">
+            <summary>
+            Trains a graph. Single-use / not thread-safe: <see cref="P:BrightWire.ExecutionGraph.Engine.TrainingEngine.DataSource"/> is the fixed
+            training source supplied to the constructor (never mutated by <see cref="M:BrightWire.ExecutionGraph.Engine.TrainingEngine.Execute(BrightWire.IDataSource,System.UInt32,System.Action{System.Single},System.Threading.CancellationToken)"/>),
+            while <see cref="P:BrightWire.ExecutionGraph.Engine.TrainingEngine.Start"/> and the last test error are mutable instance state, so
+            concurrent Train/Execute/Test calls on one instance race. Create a new engine per run.
             </summary>
         </member>
         <member name="T:BrightWire.ExecutionGraph.ErrorMetric.BinaryClassification">
@@ -1293,13 +1305,30 @@
             <summary>
             Creates an identity weight initialiser
             </summary>
-            <param name="identityValue">The value to give to each diagonal value</param>
+            <param name="identityValue">The value to give to each diagonal value (biases are always zero)</param>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.GraphFactory.XavierWeightInitialisation(System.Single)">
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.XavierWeightInitialisation(System.Single,System.Boolean,System.Boolean)">
             <summary>
             Creates a xavier weight initialiser
             </summary>
-            <param name="parameter">Xavier parameter</param>
+            <param name="parameter">Xavier parameter (default 6 gives the standard uniform bound sqrt(6 / (fanIn + fanOut)))</param>
+            <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from the matching fan-independent distribution at a deliberately small scale (uniform [-0.1 * sqrt(parameter), 0.1 * sqrt(parameter)) or normal with std 0.1 * sqrt(parameter))</param>
+            <param name="normal">True for the normal variant (std sqrt(parameter / (fanIn + fanOut))), false for the uniform variant</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.HeWeightInitialisation(System.Boolean,System.Single,System.Boolean)">
+            <summary>
+            Creates a He (Kaiming) weight initialiser for rectified activations
+            </summary>
+            <param name="normal">True for the normal variant, false for the uniform variant</param>
+            <param name="leak">Negative slope of the activation (0 for plain ReLU/GELU, e.g. 0.01 for LeakyReLU)</param>
+            <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from the matching fan-independent distribution</param>
+        </member>
+        <member name="M:BrightWire.ExecutionGraph.GraphFactory.OrthogonalWeightInitialisation(System.Single,System.Boolean)">
+            <summary>
+            Creates an orthogonal weight initialiser
+            </summary>
+            <param name="gain">Scale applied to the orthonormal matrix</param>
+            <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from Normal(0, gain)</param>
         </member>
         <member name="M:BrightWire.ExecutionGraph.GraphFactory.AdaGrad">
             <summary>
@@ -1505,6 +1534,16 @@
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.WeightInitialisationProvider.Xavier">
             <summary>
             Weights are randomly initialised using the xavier algorithm
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.WeightInitialisationProvider.He">
+            <summary>
+            Weights are randomly initialised using the He (Kaiming) normal algorithm, for rectified activations
+            </summary>
+        </member>
+        <member name="P:BrightWire.ExecutionGraph.GraphFactory.WeightInitialisationProvider.Orthogonal">
+            <summary>
+            Weights are initialised to an orthonormal matrix
             </summary>
         </member>
         <member name="P:BrightWire.ExecutionGraph.GraphFactory.WeightInitialisationProvider.Identity">
@@ -2975,37 +3014,63 @@
             Initializes all weights to a constant
             </summary>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.WeightInitialisation.Constant.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.Single,System.Single)">
-            <summary>
-            Initializes all weights to a constant
-            </summary>
-        </member>
         <member name="T:BrightWire.ExecutionGraph.WeightInitialisation.Gaussian">
             <summary>
             Initialises weights randomly based on a gaussian distribution
             </summary>
         </member>
+        <member name="T:BrightWire.ExecutionGraph.WeightInitialisation.He">
+            <summary>
+            He (Kaiming) weight initialisation, for rectified activations (ReLU, LeakyReLU, GELU)
+            https://arxiv.org/abs/1502.01852
+            </summary>
+            <remarks>
+            Normal variant: Normal(0, gain * sqrt(2 / fanIn)). Uniform variant: Uniform(-b, b) with
+            b = gain * sqrt(6 / fanIn). The gain is 1 / sqrt(1 + leak^2), so pass the activation's
+            negative slope as leak (0 for plain ReLU/GELU).
+            Biases are zero by default; when random biases are requested they are drawn from the
+            matching fan-independent distribution at a deliberately small scale (std 0.1 * gain,
+            uniform bound 0.1 * gain * sqrt(3)) - a full gain-scale bias dominates the pre-activation
+            and destabilises training, unlike the modest bias scale used by the Gaussian initialiser.
+            </remarks>
+        </member>
         <member name="T:BrightWire.ExecutionGraph.WeightInitialisation.Identity">
             <summary>
             Identity matrix: https://arxiv.org/abs/1504.00941
             </summary>
+            <remarks>
+            Biases are deliberately always zero: randomising them would break the exact identity
+            mapping this initialisation exists to provide.
+            </remarks>
         </member>
-        <member name="M:BrightWire.ExecutionGraph.WeightInitialisation.Identity.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.Single)">
+        <member name="T:BrightWire.ExecutionGraph.WeightInitialisation.Orthogonal">
             <summary>
-            Identity matrix: https://arxiv.org/abs/1504.00941
+            Orthogonal weight initialisation: a random Gaussian matrix is orthonormalised via QR
+            decomposition and scaled by the gain. Preserves gradient norms, which makes it the
+            preferred scheme for recurrent and attention weights.
+            https://arxiv.org/abs/1606.07496
             </summary>
+            <remarks>
+            The resulting matrix has orthonormal columns when rows &gt;= columns and orthonormal rows
+            when rows &lt; columns (via the QR decomposition of the transpose).
+            Biases are zero by default; when random biases are requested they are drawn from
+            Normal(0, gain).
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.WeightInitialisation.Xavier">
             <summary>
-            Xavier weight initialisation
+            Xavier (Glorot) weight initialisation
             http://andyljones.tumblr.com/post/110998971763/an-explanation-of-xavier-initialization
             </summary>
-        </member>
-        <member name="M:BrightWire.ExecutionGraph.WeightInitialisation.Xavier.#ctor(BrightData.LinearAlgebra.LinearAlgebraProvider{System.Single},System.Single)">
-            <summary>
-            Xavier weight initialisation
-            http://andyljones.tumblr.com/post/110998971763/an-explanation-of-xavier-initialization
-            </summary>
+            <remarks>
+            Uniform variant: weights are drawn from a symmetric uniform distribution on
+            [-sqrt(parameter / (fanIn + fanOut)), +sqrt(parameter / (fanIn + fanOut))).
+            Normal variant: weights are drawn from Normal(0, sqrt(parameter / (fanIn + fanOut))).
+            Biases are zero by default; when random biases are requested they are drawn from the
+            matching fan-independent distribution at a deliberately small scale (0.1 * sqrt(parameter))
+            - a full sqrt(parameter)-scale bias dominates the pre-activation and destabilises training,
+            since <see cref="M:BrightWire.ExecutionGraph.WeightInitialisation.Xavier.CreateBias(System.UInt32)"/> has no fan-in/fan-out information.
+            </remarks>
         </member>
         <member name="T:BrightWire.ExecutionGraph.WireBuilder">
             <summary>
@@ -4825,7 +4890,7 @@
         </member>
         <member name="F:BrightWire.GaussianVarianceCalibration.SquareRoot2N">
             <summary>
-            Variances are calibrated by multiplying by twice the square root of the connection count
+            Variances are calibrated by multiplying by sqrt(2 / n) (He-style scaling)
             </summary>
         </member>
         <member name="T:BrightWire.GaussianVarianceCount">

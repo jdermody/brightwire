@@ -27,8 +27,14 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             BatchSequence.GraphContext = this;
         }
 
+        bool _disposed;
         public void Dispose()
         {
+            // Idempotent: a context may legitimately be yielded more than once (e.g. before
+            // and after a continuation), and disposing its IBackpropagate resources twice
+            // is not safe for all implementations.
+            if (_disposed) return;
+            _disposed = true;
             // backpropagation has completed by the time the context is disposed, so release the
             // per-step IBackpropagate resources (e.g. SimpleAttention's cached softmax) to avoid a leak
             foreach (var item in _forward)

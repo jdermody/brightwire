@@ -97,7 +97,7 @@ namespace ExampleCode.DataTableTrainers
             ;
 
             ExecutionGraphModel? bestModel = null;
-            await engine.Train(10, testData, g => bestModel = g.Graph);
+            await engine.Train(5, testData, g => bestModel = g.Graph);
 
             var executionEngine = engine.CreateExecutionEngine(bestModel);
             var orderedOutput = await executionEngine.Execute(testData).OrderSequentialOutput();

@@ -19,7 +19,7 @@ namespace ExampleCode.DataTableTrainers
             // create the property set
             graph.CurrentPropertySet
                 .Use(graph.GradientDescent.Adam)
-                .Use(graph.WeightInitialisation.Xavier);
+                .Use(graph.WeightInitialisation.Orthogonal);
 
             // create the engine
             var trainingData = await graph.CreateDataSource(Training);

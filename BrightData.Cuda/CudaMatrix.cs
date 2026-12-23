@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using BrightData.Cuda.CudaToolkit.Types;
@@ -293,6 +294,61 @@ namespace BrightData.Cuda
         {
             var ret = Provider.SumColumns(Segment.GetDeviceMemoryPtr(), RowCount, ColumnCount, null);
             return Lap.CreateVector(Lap.CreateCudaTensorSegment(ret));
+        }
+
+        /// <inheritdoc />
+        public override (IMatrix<float> Q, IMatrix<float> R) Qr()
+        {
+            var solver = Provider.Solver;
+            var m = (int)RowCount;
+            var n = (int)ColumnCount;
+            var k = Math.Min(m, n);
+
+            // geqrf overwrites its input, so always work on a private device copy.
+            var a = Provider.Allocate((uint)m * (uint)n);
+            try {
+                a.CopyToDevice(Segment.GetDeviceMemoryPtr());
+                var tau = Provider.Allocate((uint)k);
+                try {
+                    var lwork = 0;
+                    CheckSolver(CudaSolveNativeMethods.Dense.cusolverDnSgeqrf_bufferSize(solver, m, n, a.DevicePointer, m, ref lwork));
+                    var workspace = Provider.Allocate((uint)lwork);
+                    try {
+                        using var devInfo = new CudaDeviceVariable<int>(1);
+                        CheckSolver(CudaSolveNativeMethods.Dense.cusolverDnSgeqrf(solver, m, n, a.DevicePointer, m, tau.DevicePointer, workspace.DevicePointer, lwork, devInfo.DevicePointer));
+
+                        // Thin Q: orgqr materialises the first k columns of Q into a fresh buffer.
+                        var qAlloc = Provider.Allocate((uint)m * (uint)k);
+                        try {
+                            qAlloc.CopyToDevice(a);
+                            var qLwork = 0;
+                            CheckSolver(CudaSolveNativeMethods.Dense.cusolverDnSorgqr_bufferSize(solver, m, k, k, qAlloc.DevicePointer, m, tau.DevicePointer, ref qLwork));
+                            var qWorkspace = Provider.Allocate((uint)qLwork);
+                            try {
+                                using var qDevInfo = new CudaDeviceVariable<int>(1);
+                                CheckSolver(CudaSolveNativeMethods.Dense.cusolverDnSorgqr(solver, m, k, k, qAlloc.DevicePointer, m, tau.DevicePointer, qWorkspace.DevicePointer, qLwork, qDevInfo.DevicePointer));
+                            }
+                            finally { qWorkspace.Release(); }
+
+                            var host = new float[m * n];
+                            a.CopyToHost(host);
+                            var q = Lap.CreateMatrix(RowCount, (uint)k, Lap.CreateCudaTensorSegment(qAlloc));
+                            var r = Lap.CreateMatrix((uint)k, ColumnCount, (i, j) => i <= j ? host[(int)j * m + (int)i] : 0f);
+                            return (q, r);
+                        }
+                        catch { qAlloc.Release(); throw; }
+                    }
+                    finally { workspace.Release(); }
+                }
+                finally { tau.Release(); }
+            }
+            finally { a.Release(); }
+
+            static void CheckSolver(CuSolverStatus status)
+            {
+                if (status != CuSolverStatus.Success)
+                    throw new Exception($"cuSOLVER QR failed with status {status}");
+            }
         }
 
         /// <inheritdoc />

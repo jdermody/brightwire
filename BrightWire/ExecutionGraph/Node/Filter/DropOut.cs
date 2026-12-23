@@ -36,7 +36,7 @@ namespace BrightWire.ExecutionGraph.Node.Filter
                 var matrix = signal.GetMatrix();
                 Func<uint, uint, float> sample = Math<float>.IsZero(_dropOutPercentage)
                     ? (_, _) => 1f
-                    : (_, _) => _probabilityToDrop!.Sample() == 1 ? 0f : 1f / _dropOutPercentage
+                    : (_, _) => _probabilityToDrop!.Sample() == 1 ? 0f : 1f / (1f - _dropOutPercentage)
                 ;
                 var filter = lap.CreateMatrix(matrix.RowCount, matrix.ColumnCount, sample);
                 var output = matrix.PointwiseMultiply(filter);

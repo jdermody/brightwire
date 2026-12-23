@@ -13,7 +13,11 @@ using BrightWire.ExecutionGraph.Node;
 namespace BrightWire.ExecutionGraph.Engine
 {
 	/// <summary>
-	/// Executes (without training) graphs
+	/// Executes (without training) graphs.
+	/// Single-use / not thread-safe: <see cref="DataSource"/> is transient state set for the
+	/// duration of an <see cref="Execute(IDataSource, uint, Action{float}?, bool, CancellationToken)"/>
+	/// (or single-row) call and cleared afterwards, and concurrent calls on one instance race.
+	/// Create a new engine per concurrent run.
 	/// </summary>
     internal class ExecutionEngine : IGraphExecutionEngine
     {
@@ -52,6 +56,7 @@ namespace BrightWire.ExecutionGraph.Engine
                     yield return result;
             } finally {
                 LinearAlgebraProvider.PopScope();
+                DataSource = null;
             }
         }
 
@@ -64,15 +69,9 @@ namespace BrightWire.ExecutionGraph.Engine
                 using var executionContext = new GraphExecutionContext(this);
                 executionContext.Add(provider.GetMiniBatches(1));
 
-                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                    LinearAlgebraProvider.PushScope();
-                    try {
-                        using var context = (await ProcessOperation(executionContext, operation, ct).First());
-                        yield return context.Results.Single();
-                    } finally {
-                        LinearAlgebraProvider.PopScope();
-                    }
-                }
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested)
+                    await foreach (var result in ProcessSingleOperation(executionContext, operation, ct))
+                        yield return result;
             } finally {
                 LinearAlgebraProvider.PopScope();
                 DataSource = null;
@@ -86,20 +85,11 @@ namespace BrightWire.ExecutionGraph.Engine
                 DataSource = new SequentialRowDataSource(input, LinearAlgebraProvider);
                 var provider = new MiniBatchProvider(DataSource, null);
                 using var executionContext = new GraphExecutionContext(this);
-                // ReSharper disable once AccessToDisposedClosure
                 executionContext.Add(provider.GetMiniBatches(1));
 
-                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                    LinearAlgebraProvider.PushScope();
-                    try {
-                        await foreach (var context in ProcessOperation(executionContext, operation, ct)) {
-                            yield return context.Results.Single();
-                            context.Dispose();
-                        }
-                    } finally {
-                        LinearAlgebraProvider.PopScope();
-                    }
-                }
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested)
+                    await foreach (var result in ProcessSingleOperation(executionContext, operation, ct))
+                        yield return result;
             } finally {
                 LinearAlgebraProvider.PopScope();
                 DataSource = null;
@@ -112,16 +102,34 @@ namespace BrightWire.ExecutionGraph.Engine
             try {
                 DataSource = new SingleRowDataSource(input, LinearAlgebraProvider, true, sequenceType, sequenceIndex);
                 var provider = new MiniBatchProvider(DataSource, LinearAlgebraProvider.Context.Random);
-                // ReSharper disable once AccessToDisposedClosure
                 executionContext.Add(provider.GetMiniBatches(1));
 
-                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
-                    using var context = (await ProcessOperation(executionContext, operation, ct).First());
-                    yield return context.Results.Single();
-                }
+                while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested)
+                    await foreach (var result in ProcessSingleOperation(executionContext, operation, ct))
+                        yield return result;
             } finally {
                 LinearAlgebraProvider.PopScope();
                 DataSource = null;
+            }
+        }
+
+        // Shared single-operation path: one scope per operation, and every context is
+        // disposed in a finally around its yield, so a consumer that stops early (break /
+        // iterator disposal) cannot leak it. No contexts are produced on cancellation or
+        // when the operation yields nothing, instead of throwing from .First().
+        async IAsyncEnumerable<ExecutionResult> ProcessSingleOperation(GraphExecutionContext executionContext, IGraphOperation operation, [EnumeratorCancellation] CancellationToken ct)
+        {
+            LinearAlgebraProvider.PushScope();
+            try {
+                await foreach (var context in ProcessOperation(executionContext, operation, ct)) {
+                    try {
+                        yield return context.Results.Single();
+                    } finally {
+                        context.Dispose();
+                    }
+                }
+            } finally {
+                LinearAlgebraProvider.PopScope();
             }
         }
 

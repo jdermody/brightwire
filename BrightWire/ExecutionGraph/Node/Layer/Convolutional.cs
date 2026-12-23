@@ -22,7 +22,12 @@ namespace BrightWire.ExecutionGraph.Node.Layer
                 // calculate the weight and bias updates
                 using (var update = im2Col.TransposeThisAndMultiply(tensor)) {
                     var weightUpdate = update.AddAllMatrices();
+                    // ColumnSums accumulates over every batch row and spatial position, so
+                    // normalise to a mean (as FeedForward.UpdateBias does over the batch) -
+                    // otherwise the unnormalised bias step scales with batch * height * width
+                    // and diverges.
                     var biasUpdate = tensor.ColumnSums();
+                    biasUpdate.MultiplyInPlace(1f / (tensor.Count * tensor.RowCount * tensor.ColumnCount));
 
                     var learningContext = context.LearningContext!;
                     learningContext.AddError(NodeErrorType.Weight, _source, weightUpdate);

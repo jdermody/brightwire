@@ -29,7 +29,7 @@ namespace ExampleCode.DataTableTrainers
             var engine = graph.CreateTrainingEngine(trainingData, errorMetric, learningRate: 0.001f, batchSize: 16);
 
             // build the network
-            const int hiddenLayerSize = 20, trainingIterations = 50;
+            const int hiddenLayerSize = 20, trainingIterations = 40;
             graph.Connect(engine)
                 .AddSimpleRecurrent(graph.ReluActivation(), hiddenLayerSize)
                 .AddFeedForward(engine.DataSource.GetOutputSizeOrThrow())

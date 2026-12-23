@@ -1374,6 +1374,15 @@ namespace BrightData
         (IMatrix<T> U, IVector<T> S, IMatrix<T> VT) Svd();
 
         /// <summary>
+        /// Computes the thin QR decomposition of this matrix: <c>this = Q * R</c>, where Q has
+        /// orthonormal columns and R is upper triangular. For an m x n matrix with k = min(m, n),
+        /// Q is m x k and R is k x n.
+        /// https://en.wikipedia.org/wiki/QR_decomposition
+        /// </summary>
+        /// <returns>The (Q, R) pair</returns>
+        (IMatrix<T> Q, IMatrix<T> R) Qr();
+
+        /// <summary>
         /// Creates a new matrix from the specified rows of this matrix
         /// </summary>
         /// <param name="rowIndices">Row indices</param>

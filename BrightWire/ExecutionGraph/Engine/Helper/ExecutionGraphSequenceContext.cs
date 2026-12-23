@@ -18,8 +18,11 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
             BatchSequence.GraphContext = this;
         }
 
+        bool _disposed;
         public void Dispose()
         {
+            if (_disposed) return;
+            _disposed = true;
             DisposeNamedData(isDisposing: true);
         }
 

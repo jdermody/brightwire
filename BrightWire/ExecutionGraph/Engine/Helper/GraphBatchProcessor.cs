@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
@@ -60,15 +60,18 @@ namespace BrightWire.ExecutionGraph.Engine.Helper
                     try {
                         await foreach (var context in ProcessOperation(executionContext, operation, hooks, start, ct))
                         {
-                            foreach (var result in context.Results)
-                                yield return result;
-                            context.Dispose();
+                            try {
+                                foreach (var result in context.Results)
+                                    yield return result;
+                            } finally {
+                                context.Dispose();
+                            }
                         }
                     } finally {
                         lap.PopScope();
                     }
 
-                    if (batchCompleteCallback != null)
+                    if (batchCompleteCallback != null && operationCount > 0)
                     {
                         var percentage = (++index) / operationCount;
                         batchCompleteCallback(percentage);

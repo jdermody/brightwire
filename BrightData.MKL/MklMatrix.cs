@@ -128,6 +128,32 @@ namespace BrightData.MKL
         }
 
         /// <inheritdoc />
+        public override (IMatrix<float> Q, IMatrix<float> R) Qr()
+        {
+            var rows = (int)RowCount;
+            var cols = (int)ColumnCount;
+            var k = Math.Min(rows, cols);
+            // geqrf overwrites its input, so always hand it a private copy.
+            var buffer = Segment.ToNewArray();
+            var tau = new float[k];
+
+            var ret = Lapack.geqrf(Layout.ColMajor, rows, cols, buffer, rows, tau);
+            if (ret != 0)
+                throw new Exception("Failed to compute QR factorization");
+
+            // orgqr generates the explicit (thin) Q from the factored matrix.
+            var qBuffer = new float[rows * k];
+            Array.Copy(buffer, qBuffer, rows * k);
+            ret = Lapack.orgqr(Layout.ColMajor, rows, k, k, qBuffer, rows, tau);
+            if (ret != 0)
+                throw new Exception("Failed to generate Q from QR factorization");
+
+            var q = Lap.CreateMatrix((uint)rows, (uint)k, Lap.CreateSegment(qBuffer));
+            var r = Lap.CreateMatrix((uint)k, (uint)cols, (i, j) => i <= j ? buffer[(int)j * rows + (int)i] : 0f);
+            return (q, r);
+        }
+
+        /// <inheritdoc />
         public override (IMatrix<float> U, IVector<float> S, IMatrix<float> VT) Svd()
         {
             var rows = (int)RowCount;

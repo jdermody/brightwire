@@ -85,7 +85,7 @@ namespace ExampleCode.DataTableTrainers
             var graph = _context.CreateGraphFactory();
             graph.CurrentPropertySet
                 .Use(graph.GradientDescent.Adam)
-                .Use(graph.WeightInitialisation.Xavier);
+                .Use(graph.XavierWeightInitialisation(normal: true));
 
             var engine = graph.CreateTrainingEngine(training, graph.ErrorMetric.CreateCategoricalCrossEntropy(VocabSize), learningRate: 0.005f, batchSize: Batch);
 
@@ -265,7 +265,7 @@ namespace ExampleCode.DataTableTrainers
             var graph = _context.CreateGraphFactory();
             graph.CurrentPropertySet
                 .Use(graph.GradientDescent.Adam)
-                .Use(graph.WeightInitialisation.Xavier);
+                .Use(graph.XavierWeightInitialisation(normal: true));
             var engine = graph.CreateTrainingEngine(source, graph.ErrorMetric.CreateCategoricalCrossEntropy(outputSize),
                 learningRate: 0.005f, batchSize: Batch);
             _lastTrainingEngine = engine;

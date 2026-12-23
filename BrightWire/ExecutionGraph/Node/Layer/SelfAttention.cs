@@ -28,8 +28,16 @@ namespace BrightWire.ExecutionGraph.Node.Layer
             {
                 var (left, right) = errorSignal.GetMatrix().SplitAtColumn(position);
 
-                // train the attention layer
+                // Accumulate one averaged gradient per error type across all encoder states, then
+                // report each exactly once. Reporting once per state (as before) relied on
+                // LearningContext.ApplyUpdates averaging the group, and the reshapes handed to
+                // AddError were views into `using` temporaries disposed at the end of each loop
+                // iteration — before ApplyUpdates ever ran. Clone into owned accumulators so the
+                // errors stay alive, and divide by the state count so the effective step is the
+                // mean gradient (not SequenceCount x the learning rate).
                 var learningContext = context.LearningContext!;
+                IMatrix<float>? totalBias = null;
+                IMatrix<float>? totalWeight = null;
                 foreach (var (encoderState, combinedState) in weights) {
                     using var err = encoderState.PointwiseMultiply(right);
                     using var errRows = err.RowSums();
@@ -40,10 +48,26 @@ namespace BrightWire.ExecutionGraph.Node.Layer
                     using var collapsed = combinedState.TransposeThisAndMultiply(feedForwardError);
                     using var rowSums = collapsed.RowSums();
                     rowSums.MultiplyInPlace(1f / feedForwardError.ColumnCount);
-                    var weightUpdate = rowSums.Reshape(null, 1);
 
-                    learningContext.AddError(NodeErrorType.Bias, _source, feedForwardError2.Reshape(null, 1));
-                    learningContext.AddError(NodeErrorType.Weight, _source, weightUpdate);
+                    var biasError = feedForwardError2.Reshape(null, 1).Clone();
+                    var weightError = rowSums.Reshape(null, 1).Clone();
+                    if (totalBias is null) {
+                        totalBias = biasError;
+                        totalWeight = weightError;
+                    } else {
+                        totalBias.AddInPlace(biasError);
+                        totalWeight!.AddInPlace(weightError);
+                        biasError.Dispose();
+                        weightError.Dispose();
+                    }
+                }
+
+                if (totalBias is not null && totalWeight is not null) {
+                    var scale = 1f / weights.Count;
+                    totalBias.MultiplyInPlace(scale);
+                    totalWeight.MultiplyInPlace(scale);
+                    learningContext.AddError(NodeErrorType.Bias, _source, totalBias);
+                    learningContext.AddError(NodeErrorType.Weight, _source, totalWeight);
                 }
 
                 return left.AsGraphData();

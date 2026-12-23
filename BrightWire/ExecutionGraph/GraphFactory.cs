@@ -822,14 +822,31 @@ namespace BrightWire.ExecutionGraph
 		/// <summary>
 		/// Creates an identity weight initialiser
 		/// </summary>
-		/// <param name="identityValue">The value to give to each diagonal value</param>
+		/// <param name="identityValue">The value to give to each diagonal value (biases are always zero)</param>
 		public IWeightInitialisation IdentityWeightInitialisation(float identityValue = 1f) => new Identity(LinearAlgebraProvider, identityValue);
 
 		/// <summary>
 		/// Creates a xavier weight initialiser
 		/// </summary>
-		/// <param name="parameter">Xavier parameter</param>
-		public IWeightInitialisation XavierWeightInitialisation(float parameter = 6) => new Xavier(LinearAlgebraProvider, parameter);
+		/// <param name="parameter">Xavier parameter (default 6 gives the standard uniform bound sqrt(6 / (fanIn + fanOut)))</param>
+        /// <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from the matching fan-independent distribution at a deliberately small scale (uniform [-0.1 * sqrt(parameter), 0.1 * sqrt(parameter)) or normal with std 0.1 * sqrt(parameter))</param>
+        /// <param name="normal">True for the normal variant (std sqrt(parameter / (fanIn + fanOut))), false for the uniform variant</param>
+		public IWeightInitialisation XavierWeightInitialisation(float parameter = 6, bool zeroBias = true, bool normal = false) => new Xavier(LinearAlgebraProvider, parameter, zeroBias, normal);
+        /// <summary>
+        /// Creates a He (Kaiming) weight initialiser for rectified activations
+        /// </summary>
+        /// <param name="normal">True for the normal variant, false for the uniform variant</param>
+        /// <param name="leak">Negative slope of the activation (0 for plain ReLU/GELU, e.g. 0.01 for LeakyReLU)</param>
+        /// <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from the matching fan-independent distribution</param>
+        public IWeightInitialisation HeWeightInitialisation(bool normal = true, float leak = 0f, bool zeroBias = true) => new He(LinearAlgebraProvider, normal, leak, zeroBias);
+
+        /// <summary>
+        /// Creates an orthogonal weight initialiser
+        /// </summary>
+        /// <param name="gain">Scale applied to the orthonormal matrix</param>
+        /// <param name="zeroBias">True to set bias values to zero, otherwise biases are drawn from Normal(0, gain)</param>
+        public IWeightInitialisation OrthogonalWeightInitialisation(float gain = 1f, bool zeroBias = true) => new Orthogonal(LinearAlgebraProvider, gain, zeroBias);
+
 
 		/// <summary>
 		/// Creates an AdaGrad gradient descent optimiser
@@ -1049,6 +1066,16 @@ namespace BrightWire.ExecutionGraph
 			/// </summary>
 			public IWeightInitialisation Xavier { get; }
 
+        /// <summary>
+        /// Weights are randomly initialised using the He (Kaiming) normal algorithm, for rectified activations
+        /// </summary>
+        public IWeightInitialisation He { get; }
+
+        /// <summary>
+        /// Weights are initialised to an orthonormal matrix
+        /// </summary>
+        public IWeightInitialisation Orthogonal { get; }
+
 			/// <summary>
 			/// Weights are initialised to the identity matrix
 			/// </summary>
@@ -1065,6 +1092,8 @@ namespace BrightWire.ExecutionGraph
 				Zeroes = new Constant(lap, 0f, 0f);
 				Gaussian = new Gaussian(lap);
 				Xavier = new Xavier(lap);
+                He = new He(lap);
+                Orthogonal = new Orthogonal(lap);
 				Identity = new Identity(lap, 1f);
 				Identity01 = new Identity(lap, 0.1f);
 			}

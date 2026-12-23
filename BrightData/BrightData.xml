@@ -12024,6 +12024,15 @@
             </summary>
             <returns></returns>
         </member>
+        <member name="M:BrightData.IMatrix`1.Qr">
+            <summary>
+            Computes the thin QR decomposition of this matrix: <c>this = Q * R</c>, where Q has
+            orthonormal columns and R is upper triangular. For an m x n matrix with k = min(m, n),
+            Q is m x k and R is k x n.
+            https://en.wikipedia.org/wiki/QR_decomposition
+            </summary>
+            <returns>The (Q, R) pair</returns>
+        </member>
         <member name="M:BrightData.IMatrix`1.GetNewMatrixFromRows(System.Collections.Generic.IEnumerable{System.UInt32})">
             <summary>
             Creates a new matrix from the specified rows of this matrix
@@ -14043,6 +14052,9 @@
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.ConcatRight(BrightData.IMatrix{`0})">
+            <inheritdoc />
+        </member>
+        <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.Qr">
             <inheritdoc />
         </member>
         <member name="M:BrightData.LinearAlgebra.MutableMatrix`2.Svd">

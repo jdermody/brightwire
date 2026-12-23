@@ -83,11 +83,11 @@ namespace ExampleCode.DataTableTrainers
             var trainingData = await graph.CreateDataSource(trainingTable);
             var testData = await graph.CreateDataSource(testTable);
 
-            // use rms prop gradient descent and xavier weight initialisation
+            // use rms prop gradient descent and He weight initialisation (ReLU feed-forward layers)
             var errorMetric = graph.ErrorMetric.OneHotEncoding;
             graph.CurrentPropertySet
                 .Use(graph.GradientDescent.RmsProp)
-                .Use(graph.WeightInitialisation.Xavier)
+                .Use(graph.WeightInitialisation.He)
             ;
 
             var engine = graph.CreateTrainingEngine(trainingData, errorMetric, 0.3f);

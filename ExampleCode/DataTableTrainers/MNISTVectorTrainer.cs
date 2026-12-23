@@ -27,7 +27,7 @@ namespace ExampleCode.DataTableTrainers
             // configure the network properties
             graph.CurrentPropertySet
                 .Use(graph.GradientDescent.Adam)
-                .Use(graph.GaussianWeightInitialisation(false, 0.1f, GaussianVarianceCalibration.SquareRoot2N))
+                .Use(graph.HeWeightInitialisation(normal: true, leak: 0.01f, zeroBias: false))
             ;
 
             // create the training engine and schedule a training rate change

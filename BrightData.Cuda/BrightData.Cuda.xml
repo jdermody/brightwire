@@ -344,6 +344,9 @@
         <member name="M:BrightData.Cuda.CudaMatrix.ColumnSums">
             <inheritdoc />
         </member>
+        <member name="M:BrightData.Cuda.CudaMatrix.Qr">
+            <inheritdoc />
+        </member>
         <member name="M:BrightData.Cuda.CudaMatrix.Svd">
             <inheritdoc />
         </member>

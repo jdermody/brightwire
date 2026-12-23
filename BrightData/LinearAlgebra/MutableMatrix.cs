@@ -346,6 +346,80 @@ namespace BrightData.LinearAlgebra
         }
 
         /// <inheritdoc />
+        public virtual (IMatrix<T> Q, IMatrix<T> R) Qr()
+        {
+            // Thin QR via Householder reflectors. Provider-agnostic (indexer based), so the
+            // standard, MKL and CUDA matrix types all inherit a correct implementation; the
+            // latter two override with native LAPACK / cuSOLVER calls.
+            if (RowCount == 0 || ColumnCount == 0)
+                throw new InvalidOperationException("Cannot compute QR of empty matrix");
+
+            uint m = RowCount, n = ColumnCount, k = Math.Min(m, n);
+            using var a = Lap.CreateMatrix(m, n, (r, c) => this[r, c]);
+            var tau = new T[k];
+            var v0 = new T[k];
+
+            for (uint j = 0; j < k; j++) {
+                T normSq = T.Zero;
+                for (uint i = j; i < m; i++)
+                    normSq += a[i, j] * a[i, j];
+                var norm = Math<T>.Sqrt(normSq);
+                if (norm == T.Zero) {
+                    tau[j] = T.Zero;
+                    continue;
+                }
+
+                // Reflector H = I - tau * v * v^T mapping the column to alpha * e1.
+                var alpha = a[j, j] >= T.Zero ? -norm : norm;
+                v0[j] = a[j, j] - alpha;
+                T vDot = v0[j] * v0[j];
+                for (uint i = j + 1; i < m; i++)
+                    vDot += a[i, j] * a[i, j];
+                tau[j] = (T.One + T.One) / vDot;
+
+                // Apply H to the trailing columns.
+                for (uint c = j + 1; c < n; c++) {
+                    T w = v0[j] * a[j, c];
+                    for (uint i = j + 1; i < m; i++)
+                        w += a[i, j] * a[i, c];
+                    var factor = tau[j] * w;
+                    a[j, c] -= factor * v0[j];
+                    for (uint i = j + 1; i < m; i++)
+                        a[i, c] -= factor * a[i, j];
+                }
+                a[j, j] = alpha; // diagonal of R; v survives below the diagonal
+            }
+
+            // Q is the product of the reflectors applied to the identity, in reverse order.
+            var q = Lap.CreateMatrix(m, k, false);
+            for (uint i = 0; i < m; i++)
+                for (uint c = 0; c < k; c++)
+                    q[i, c] = i == c ? T.One : T.Zero;
+
+            for (int jj = (int)k - 1; jj >= 0; jj--) {
+                uint j = (uint)jj;
+                if (tau[j] == T.Zero)
+                    continue;
+                for (uint c = 0; c < k; c++) {
+                    T w = v0[j] * q[j, c];
+                    for (uint i = j + 1; i < m; i++)
+                        w += a[i, j] * q[i, c];
+                    var factor = tau[j] * w;
+                    q[j, c] -= factor * v0[j];
+                    for (uint i = j + 1; i < m; i++)
+                        q[i, c] -= factor * a[i, j];
+                }
+            }
+
+            var r = Lap.CreateMatrix(k, n, false);
+            for (uint i = 0; i < k; i++)
+                for (uint c = 0; c < n; c++)
+                    r[i, c] = i <= c ? a[i, c] : T.Zero;
+
+            return (q, r);
+        }
+
+        /// <inheritdoc />
         public virtual (IMatrix<T> U, IVector<T> S, IMatrix<T> VT) Svd()
         {
             // For a matrix A, compute SVD: A = U * S * V^T using Jacobi eigenvalue decomposition on

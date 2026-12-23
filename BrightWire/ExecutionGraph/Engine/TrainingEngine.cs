@@ -15,6 +15,12 @@ using BrightWire.Models;
 
 namespace BrightWire.ExecutionGraph.Engine
 {
+    /// <summary>
+    /// Trains a graph. Single-use / not thread-safe: <see cref="DataSource"/> is the fixed
+    /// training source supplied to the constructor (never mutated by <see cref="Execute(IDataSource, uint, Action{float}?, CancellationToken)"/>),
+    /// while <see cref="Start"/> and the last test error are mutable instance state, so
+    /// concurrent Train/Execute/Test calls on one instance race. Create a new engine per run.
+    /// </summary>
     class TrainingEngine : IGraphTrainingEngine
     {
         readonly GraphFactory _factory;
@@ -78,15 +84,28 @@ namespace BrightWire.ExecutionGraph.Engine
                 while (executionContext.GetNextOperation() is { } operation && !ct.IsCancellationRequested) {
                     LinearAlgebraProvider.PushScope();
                     try {
-                        var contextList = await Train(executionContext, LearningContext, operation, ct).ToListAsync(ct);
-                        LearningContext.ApplyUpdates();
-                        foreach (var context in contextList)
-                            context.Dispose();
+                        // Materialise manually (not ToListAsync) so contexts already produced
+                        // when enumeration is cancelled / throws can still be disposed.
+                        var contextList = new List<IGraphContext>();
+                        try {
+                            await foreach (var context in Train(executionContext, LearningContext, operation, ct))
+                                contextList.Add(context);
+                        } catch {
+                            foreach (var context in contextList)
+                                context.Dispose();
+                            throw;
+                        }
+                        try {
+                            LearningContext.ApplyUpdates();
+                        } finally {
+                            foreach (var context in contextList)
+                                context.Dispose();
+                        }
                     } finally {
                         LinearAlgebraProvider.PopScope();
                     }
 
-                    if (batchCompleteCallback != null) {
+                    if (batchCompleteCallback != null && operationCount > 0) {
                         var percentage = (++index) / operationCount;
                         batchCompleteCallback(percentage);
                     }
@@ -111,11 +130,15 @@ namespace BrightWire.ExecutionGraph.Engine
                 }
 
                 var additionalResults = new List<IGraphContext>();
-                if (executionContext.HasContinuations)
+                var hasContinuations = executionContext.HasContinuations;
+                if (hasContinuations)
                     additionalResults.AddRange(Continue(batch, executionContext, sequence => contextTable[sequence], learningContext, ct));
 
-                foreach (var item in contextTable)
-                    yield return item.Value;
+                // When continuations ran, Continue already re-yields each original context
+                // after Continue(); yielding the table here too would double-dispose it.
+                if (!hasContinuations)
+                    foreach (var item in contextTable)
+                        yield return item.Value;
 
                 foreach(var result in additionalResults)
                     yield return result;
@@ -226,6 +249,10 @@ namespace BrightWire.ExecutionGraph.Engine
         public ILearningContext LearningContext { get; }
         public void LoadParametersFrom(GraphFactory factory, ExecutionGraphModel graph)
         {
+            ArgumentNullException.ThrowIfNull(factory);
+            ArgumentNullException.ThrowIfNull(graph);
+            if (ReferenceEquals(Start, _start))
+                throw new InvalidOperationException("No start node has been set (call SetStartNode first); cannot resolve model nodes against the placeholder input feeder.");
             // index every node in the graph once (O(V)) so each model node resolves in O(1)
             // instead of triggering a full DFS (FindById/FindByName) per node - the previous O(N^2).
             var (byId, byName) = BuildNodeIndex();
@@ -266,11 +293,12 @@ namespace BrightWire.ExecutionGraph.Engine
         }
 
         void LoadParameters(GraphFactory factory, ExecutionGraphModel.Node nodeModel, Dictionary<string, NodeBase> byId, Dictionary<string, NodeBase> byName)
-   {
-    byId.TryGetValue(nodeModel.Id, out var node);
-            if(node is null && !String.IsNullOrEmpty(nodeModel.Name))
-                byName.TryGetValue(nodeModel.Name, out node);
-    node?.LoadParameters(factory, nodeModel);
-   }
+        {
+            if (string.IsNullOrEmpty(nodeModel.Id) || !byId.TryGetValue(nodeModel.Id, out var node)) {
+                if (string.IsNullOrEmpty(nodeModel.Name) || !byName.TryGetValue(nodeModel.Name, out node))
+                    throw new KeyNotFoundException($"No node found for model node Id='{nodeModel.Id}' Name='{nodeModel.Name}'; ensure SetStartNode was called with the graph the model was serialised from, and that node ids/names match.");
+            }
+            node.LoadParameters(factory, nodeModel);
+        }
     }
 }
