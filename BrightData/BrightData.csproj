@@ -49,9 +49,9 @@
 
 	<ItemGroup>
 	   <PackageReference Include="CommunityToolkit.HighPerformance" Version="8.4.2" />
-	   <PackageReference Include="DotNext" Version="6.12.0" />
-	   <PackageReference Include="DotNext.IO" Version="6.12.0" />
-	   <PackageReference Include="DotNext.Unsafe" Version="6.12.0" />
+	   <PackageReference Include="DotNext" Version="6.18.1" />
+	   <PackageReference Include="DotNext.IO" Version="6.18.1" />
+	   <PackageReference Include="DotNext.Unsafe" Version="6.18.1" />
 	 </ItemGroup>
 
 	 <ItemGroup>
