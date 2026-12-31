@@ -30,6 +30,45 @@ To enable higher performance CPU based computation on Intel hardware, *Bright Wi
 * [Sequence to Sequence Neural Networks with LSTM](https://github.com/jdermody/brightwire/wiki/09.-Sequence-to-Sequence-with-LSTM)
 * [Convolutional Neural Networks](https://github.com/jdermody/brightwire/wiki/10.-Convolutional-Neural-Networks)
 
+### Train a classifier with three outputs
+
+Use one input vector column and one target vector column. Each target vector has one entry per class. Set the entry for the correct class to `1` and the other entries to `0`. `CreateTwoColumnVectorTableBuilder` marks the second column as the target.
+
+Each training row labels three numbers with their count of distinct values. This example uses the `BrightWire` project from this checkout in a .NET 10 console app.
+
+```csharp
+using System;
+using BrightData;
+using BrightWire;
+using BrightWire.TrainingData.Helper;
+
+using var context = new BrightDataContext(randomSeed: 123);
+var builder = context.CreateTwoColumnVectorTableBuilder(inputSize: 3, outputSize: 3);
+builder.AddRow(new float[] { 0, 0, 0 }, new float[] { 1, 0, 0 });
+builder.AddRow(new float[] { 0, 1, 0 }, new float[] { 0, 1, 0 });
+builder.AddRow(new float[] { 0, 1, 2 }, new float[] { 0, 0, 1 });
+using var table = await builder.BuildInMemory();
+
+var graph = context.CreateGraphFactory();
+graph.CurrentPropertySet.Use(graph.GradientDescent.Adam);
+var data = await graph.CreateDataSource(table);
+var engine = graph.CreateTrainingEngine(data, graph.ErrorMetric.OneHotEncoding, 0.1f, 3);
+graph.Connect(engine)
+    .AddFeedForward(outputSize: data.GetOutputSizeOrThrow())
+    .Add(graph.SoftMaxActivation())
+    .AddBackpropagation();
+
+await engine.Train(100, data);
+var model = graph.CreateExecutionEngine(engine.Graph);
+await foreach (var result in model.Execute([0f, 1f, 0f]))
+{
+    var scores = result.Output[0];
+    Console.WriteLine(scores.GetMinAndMaxValues().MaxIndex + 1);
+}
+```
+
+`result.Output[0]` contains all three scores for the first input. The index of the largest score selects the predicted class. This example adds `1` because its class labels are `1`, `2`, and `3`. The [MNIST vector trainer](ExampleCode/DataTableTrainers/MNISTVectorTrainer.cs) uses one-hot targets for ten classes.
+
 ## Nuget Installation
 
 To install the cpu version (no CUDA support) use:
